@@ -113,6 +113,10 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [optimistic, setOptimistic] = useState<{
+    board: ChaturajiBoard;
+    lastMove: { from: number; to: number } | null;
+  } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [orientation, setOrientation] = useState<Color>('r');
   const [userRotated, setUserRotated] = useState(false);
@@ -367,19 +371,34 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   }, [moves]);
 
   const handleSubmitMove = async (uci: string) => {
-    if (!game || submitting || game.status !== 'active') return;
+    if (!game || !board || submitting || game.status !== 'active') return;
     setError(null);
     setSubmitting(true);
+
+    // Apply move optimistically so the piece never snaps back during the server round-trip
+    try {
+      const nextBoard = board.clone();
+      const res = nextBoard.makeUciMove(uci);
+      setOptimistic({
+        board: nextBoard,
+        lastMove: res.move.resign ? null : { from: res.move.from, to: res.move.to },
+      });
+    } catch {
+      // Let server return authoritative error if local validation disagrees
+    }
+
     try {
       const res = await callEdgeFunction<{ game: GameRow }>('move', {
         game_id: game.id,
         uci,
       });
+      setOptimistic(null);
       if (res.game) {
         setGame(res.game);
         setNowMs(Date.now());
       }
     } catch (err) {
+      setOptimistic(null);
       setError(err instanceof Error ? err.message : 'Move rejected');
     } finally {
       setSubmitting(false);
@@ -482,12 +501,12 @@ export const LiveGame: React.FC<LiveGameProps> = ({
             <div className="board-column">
               <div className="player-bar">{topColors.map(renderLiveCard)}</div>
               <Board
-                board={board}
+                board={optimistic?.board ?? board}
                 interactive={Boolean(mySeat && game.status === 'active' && !submitting)}
                 allowedColor={mySeat}
                 orientation={orientation}
                 piecesFaceCenter={piecesFaceCenter}
-                lastMove={lastMove}
+                lastMove={optimistic ? optimistic.lastMove : lastMove}
                 onMove={handleSubmitMove}
               />
               <div className="player-bar">{bottomColors.map(renderLiveCard)}</div>
