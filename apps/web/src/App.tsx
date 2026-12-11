@@ -326,8 +326,8 @@ export const App: React.FC = () => {
           <img
             src={`${import.meta.env.BASE_URL}favicon.svg`}
             alt=""
-            width={30}
-            height={30}
+            width={42}
+            height={42}
             style={{ display: 'block' }}
           />
           <span>chaturaji.net</span>
