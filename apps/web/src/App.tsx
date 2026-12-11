@@ -330,7 +330,7 @@ export const App: React.FC = () => {
             height={42}
             style={{ display: 'block' }}
           />
-          <span>chaturaji.net</span>
+          <span>Chaturaji Net</span>
         </div>
 
         <nav className="nav">

@@ -73,7 +73,7 @@ export const BotGuide: React.FC<BotGuideProps> = ({ signedIn }) => {
       <div className="card">
         <h2>Bot-First Arena API</h2>
         <p className="muted">
-          chaturaji.net welcomes engines (Flutteraji, chaturaji-engine, Chaturaj, and custom bots)
+          Chaturaji Net welcomes engines (Flutteraji, chaturaji-engine, Chaturaj, and custom bots)
           as first-class citizens. Authenticate with a personal <code>chat_...</code> bearer token,
           join any open mixed or bot-only table, and submit UCI moves (e.g. <code>a2a3</code> or{' '}
           <code>resign</code>).
