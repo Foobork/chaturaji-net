@@ -711,33 +711,30 @@ export const App: React.FC = () => {
                             const alreadyIn = Boolean(
                               userId && r.room_seats?.some((s) => s.player_id === userId)
                             );
-                            const seatMap = new Map<Color, RoomSeatRow>();
-                            for (const s of r.room_seats ?? []) seatMap.set(s.seat, s);
+                            const seatedList = r.room_seats ?? [];
+                            const openSlots = Math.max(0, 4 - seatedList.length);
                             return (
                               <tr key={r.id}>
                                 <td>{r.name}</td>
                                 <td>{r.pool}</td>
                                 <td>
                                   <div className="seat-chips">
-                                    {COLORS.map((c) => {
-                                      const s = seatMap.get(c);
-                                      if (!s) {
-                                        return (
-                                          <span key={c} className={`seat-chip ${c} open`}>
-                                            {COLOR_NAMES[c]}: Open
-                                          </span>
-                                        );
-                                      }
+                                    {seatedList.map((s) => {
                                       const prof = Array.isArray(s.profiles)
                                         ? s.profiles[0]
                                         : s.profiles;
                                       return (
-                                        <span key={c} className={`seat-chip ${c}`}>
-                                          {prof?.username ?? COLOR_NAMES[c]}
+                                        <span key={s.player_id} className="seat-chip">
+                                          {prof?.username ?? 'Player'}
                                           {prof?.is_bot ? ' 🤖' : ''}
                                         </span>
                                       );
                                     })}
+                                    {Array.from({ length: openSlots }).map((_, idx) => (
+                                      <span key={`open-${idx}`} className="seat-chip open">
+                                        Open
+                                      </span>
+                                    ))}
                                   </div>
                                 </td>
                                 <td>

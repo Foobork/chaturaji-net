@@ -2,6 +2,17 @@ import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { authenticateRequest, createServiceClient } from '../_shared/auth.ts';
 import { COLORS, Color, STARTING_FEN } from '../_shared/rules/index.ts';
 
+function shufflePlayers(playerIds: string[]): [string, string, string, string] {
+  const arr = [...playerIds];
+  const rand = new Uint32Array(arr.length);
+  crypto.getRandomValues(rand);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = rand[i] % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return [arr[0], arr[1], arr[2], arr[3]];
+}
+
 async function startGameForRoom(
   admin: ReturnType<typeof createServiceClient>,
   room: {
@@ -13,12 +24,12 @@ async function startGameForRoom(
   },
   seats: Array<{ seat: Color; player_id: string }>
 ) {
-  const bySeat = new Map<Color, string>();
-  for (const s of seats) bySeat.set(s.seat, s.player_id);
-
-  if (bySeat.size !== 4) {
+  const uniquePlayers = Array.from(new Set(seats.map((s) => s.player_id)));
+  if (uniquePlayers.length !== 4) {
     throw new Error('Room requires 4 seated players to start');
   }
+
+  const [redId, blueId, yellowId, greenId] = shufflePlayers(uniquePlayers);
 
   const { data: game, error: gameErr } = await admin
     .from('games')
@@ -29,10 +40,10 @@ async function startGameForRoom(
       rated: room.rated,
       initial_time_ms: room.initial_time_ms,
       increment_ms: room.increment_ms,
-      red_id: bySeat.get('r')!,
-      blue_id: bySeat.get('b')!,
-      yellow_id: bySeat.get('y')!,
-      green_id: bySeat.get('g')!,
+      red_id: redId,
+      blue_id: blueId,
+      yellow_id: yellowId,
+      green_id: greenId,
       fen: STARTING_FEN,
       turn: 'r',
       ply: 0,
@@ -114,7 +125,7 @@ Deno.serve(async (req) => {
 
       if (seatErr) return errorResponse(seatErr.message, 500);
 
-      return jsonResponse({ room, seat: 'r' }, 201);
+      return jsonResponse({ room, seat: 'r', player_id: auth.userId }, 201);
     }
 
     if (action === 'join') {
@@ -146,7 +157,7 @@ Deno.serve(async (req) => {
       const seats = (existingSeats ?? []) as Array<{ seat: Color; player_id: string }>;
       const alreadySeated = seats.find((s) => s.player_id === auth.userId);
       if (alreadySeated) {
-        return jsonResponse({ room, seat: alreadySeated.seat, already_joined: true });
+        return jsonResponse({ room, seat: alreadySeated.seat, player_id: auth.userId, already_joined: true });
       }
 
       const taken = new Set(seats.map((s) => s.seat));
@@ -165,13 +176,19 @@ Deno.serve(async (req) => {
 
       const updatedSeats = [...seats, { seat: seatToTake, player_id: auth.userId }];
       let startedGame = null;
+      let assignedSeat: Color = seatToTake;
       if (updatedSeats.length === 4) {
         startedGame = await startGameForRoom(admin, room, updatedSeats);
+        if (startedGame.red_id === auth.userId) assignedSeat = 'r';
+        else if (startedGame.blue_id === auth.userId) assignedSeat = 'b';
+        else if (startedGame.yellow_id === auth.userId) assignedSeat = 'y';
+        else if (startedGame.green_id === auth.userId) assignedSeat = 'g';
       }
 
       return jsonResponse({
         room: startedGame ? { ...room, status: 'in_game', game_id: startedGame.id } : room,
-        seat: seatToTake,
+        seat: assignedSeat,
+        player_id: auth.userId,
         game: startedGame,
       });
     }

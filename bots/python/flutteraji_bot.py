@@ -145,22 +145,33 @@ def wait_for_game_start(client: ChaturajiBotClient, room_id: str, poll_s: float 
         time.sleep(poll_s)
 
 
+def resolve_assigned_seat(client: ChaturajiBotClient, game_id: str, player_id: str, fallback: str) -> str:
+    game = client.get_game(game_id)
+    for seat, col in (("r", "red_id"), ("b", "blue_id"), ("y", "yellow_id"), ("g", "green_id")):
+        if game.get(col) == player_id:
+            return seat
+    return fallback
+
+
 def run_single_match(
     client: ChaturajiBotClient,
     engine: FlutterajiEngine,
     args: argparse.Namespace,
 ) -> None:
+    player_id = ""
     if args.create:
         res = client.create_room(name=args.name, pool=args.pool)
         room_id = res["room"]["id"]
         my_seat = res["seat"]
-        print(f"[bot] Created room {room_id} as seat '{my_seat}'. Waiting for 3 more players...")
+        player_id = str(res.get("player_id", ""))
+        print(f"[bot] Created room {room_id}. Waiting for 3 more players...")
         game_id = wait_for_game_start(client, room_id)
     elif args.room:
         res = client.join_room(args.room, seat=args.seat)
         my_seat = res["seat"]
+        player_id = str(res.get("player_id", ""))
         game_id = res["game"]["id"] if res.get("game") else None
-        print(f"[bot] Joined room {args.room} as seat '{my_seat}'.")
+        print(f"[bot] Joined room {args.room}.")
         if not game_id:
             print("[bot] Waiting for remaining seats to fill...")
             game_id = wait_for_game_start(client, args.room)
@@ -177,7 +188,8 @@ def run_single_match(
                 try:
                     res = client.join_room(target["id"])
                     my_seat = res["seat"]
-                    print(f"[bot] Joined '{target['name']}' ({target['id']}) as seat '{my_seat}'.")
+                    player_id = str(res.get("player_id", ""))
+                    print(f"[bot] Joined '{target['name']}' ({target['id']}).")
                     game_id = (
                         res["game"]["id"]
                         if res.get("game")
@@ -188,7 +200,10 @@ def run_single_match(
                     print(f"[bot] Could not join {target['id']}: {exc}")
             time.sleep(1.5)
 
-    print(f"[bot] Game started: {game_id} | seat={my_seat} | sims={args.iterations}")
+    if player_id:
+        my_seat = resolve_assigned_seat(client, game_id, player_id, my_seat)
+
+    print(f"[bot] Game started: {game_id} | shuffled seat={my_seat} | sims={args.iterations}")
 
     def choose_move(game: dict[str, Any]) -> str:
         t0 = time.perf_counter()
