@@ -76,17 +76,20 @@ export const ChessPiece: React.FC<ChessPieceProps> = ({
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          {/* Base */}
-          <path d="M9 39h27v-3H9v3z" />
-          <path d="M12 36v-4h21v4H12z" />
-          {/* Battlements */}
-          <path d="M11 14V9h4v2h5V9h5v2h5V9h4v5" />
-          <path d="M34 14l-3 3H14l-3-3" />
-          {/* Tower body */}
-          <path d="M31 17v12.5H14V17" />
-          <path d="M31 29.5l1.5 2.5h-20l1.5-2.5" />
-          {/* Inner accents */}
-          <path d="M14 17h17M14 29.5h17" fill="none" stroke={detail} strokeWidth="1.2" />
+          {/* Mast */}
+          <path d="M22.5 7.5V29" fill="none" strokeWidth="1.9" />
+          {/* Mast pennant */}
+          <path d="M22.5 7.5 L28 9.2 L22.5 11 Z" />
+          {/* Main billowing sail (starboard) */}
+          <path d="M24 11 C31.5 14 35.5 20.5 34.5 27.5 H24 Z" />
+          {/* Fore sail / jib (port) */}
+          <path d="M21 13.5 C15 16.5 11.5 21.5 11 27.5 H21 Z" />
+          {/* Sail seam accents */}
+          <path d="M26.2 16 C29.5 18.5 31 22 30.8 25.5" fill="none" stroke={detail} strokeWidth="1.2" />
+          {/* Curved Chaturaji boat hull */}
+          <path d="M7.5 30 H37.5 C36 36.2 30.5 39 22.5 39 C14.5 39 9 36.2 7.5 30 Z" />
+          {/* Hull plank highlight */}
+          <path d="M11 33.8 Q22.5 36.5 34 33.8" fill="none" stroke={detail} strokeWidth="1.3" />
         </g>
       )}
 
