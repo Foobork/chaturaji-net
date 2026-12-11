@@ -128,6 +128,7 @@ export const App: React.FC = () => {
   // Supabase Lobby, Live Games & Leaderboard state
   const [rooms, setRooms] = useState<RoomRow[]>([]);
   const [liveGames, setLiveGames] = useState<GameRow[]>([]);
+  const [gameProfiles, setGameProfiles] = useState<Record<string, { username: string; is_bot: boolean }>>({});
   const [leaders, setLeaders] = useState<LeaderboardRow[]>([]);
   const [newRoomName, setNewRoomName] = useState('Open 4P Table');
   const [newRoomPool, setNewRoomPool] = useState<'mixed' | 'human' | 'bot'>('mixed');
@@ -269,7 +270,28 @@ export const App: React.FC = () => {
         }
         setRooms(list);
       }
-      if (gameData) setLiveGames(gameData as GameRow[]);
+      if (gameData) {
+        const gamesList = gameData as GameRow[];
+        setLiveGames(gamesList);
+        const ids = Array.from(
+          new Set(
+            gamesList.flatMap((g) => [g.red_id, g.blue_id, g.yellow_id, g.green_id])
+          )
+        );
+        if (ids.length > 0) {
+          const { data: profData } = await client
+            .from('profiles')
+            .select('id, username, is_bot')
+            .in('id', ids);
+          if (profData) {
+            const map: Record<string, { username: string; is_bot: boolean }> = {};
+            for (const p of profData as Array<{ id: string; username: string; is_bot: boolean }>) {
+              map[p.id] = { username: p.username, is_bot: p.is_bot };
+            }
+            setGameProfiles(map);
+          }
+        }
+      }
     };
 
     fetchLobby();
@@ -849,9 +871,8 @@ export const App: React.FC = () => {
                       <thead>
                         <tr>
                           <th>Status</th>
-                          <th>Pool</th>
+                          <th>Players &amp; Scores</th>
                           <th>Plies</th>
-                          <th>Scores (R/B/Y/G)</th>
                           <th>Time</th>
                           <th />
                         </tr>
@@ -864,18 +885,39 @@ export const App: React.FC = () => {
                               g.blue_id === userId ||
                               g.yellow_id === userId ||
                               g.green_id === userId);
+                          const seats: Array<{ color: Color; id: string; pts: number }> = [
+                            { color: 'r', id: g.red_id, pts: g.points_r },
+                            { color: 'b', id: g.blue_id, pts: g.points_b },
+                            { color: 'y', id: g.yellow_id, pts: g.points_y },
+                            { color: 'g', id: g.green_id, pts: g.points_g },
+                          ];
                           return (
                             <tr key={g.id}>
                               <td>
                                 <span className={`live-pill ${g.status === 'active' ? 'live' : ''}`}>
-                                  {g.status === 'active' ? '● LIVE' : g.termination ?? 'Finished'}
+                                  {g.status === 'active'
+                                    ? '● LIVE'
+                                    : (g.termination ?? 'Finished').replace(/_/g, ' ')}
                                 </span>
                               </td>
-                              <td>{g.pool}</td>
-                              <td>{g.ply}</td>
                               <td>
-                                {g.points_r}/{g.points_b}/{g.points_y}/{g.points_g}
+                                <div className="seat-chips">
+                                  {seats.map((s) => {
+                                    const p = gameProfiles[s.id];
+                                    const isWinner =
+                                      g.status !== 'active' && Boolean(g.winners?.includes(s.color));
+                                    return (
+                                      <span key={s.color} className={`seat-chip ${s.color}`}>
+                                        {isWinner ? '🏆 ' : ''}
+                                        {p?.username ?? COLOR_NAMES[s.color]}
+                                        {p?.is_bot ? ' 🤖' : ''}{' '}
+                                        <strong>{s.pts}</strong>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
                               </td>
+                              <td>{g.ply}</td>
                               <td>
                                 {Math.round(g.initial_time_ms / 60000)}+
                                 {Math.round(g.increment_ms / 1000)}
