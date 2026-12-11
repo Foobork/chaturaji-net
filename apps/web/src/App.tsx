@@ -905,11 +905,8 @@ export const App: React.FC = () => {
                                 <div className="seat-chips">
                                   {seats.map((s) => {
                                     const p = gameProfiles[s.id];
-                                    const isWinner =
-                                      g.status !== 'active' && Boolean(g.winners?.includes(s.color));
                                     return (
                                       <span key={s.color} className={`seat-chip ${s.color}`}>
-                                        {isWinner ? '🏆 ' : ''}
                                         {p?.username ?? COLOR_NAMES[s.color]}
                                         {p?.is_bot ? ' 🤖' : ''}{' '}
                                         <strong>{s.pts}</strong>
