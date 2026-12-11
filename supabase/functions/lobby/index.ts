@@ -2,6 +2,8 @@ import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
 import { authenticateRequest, createServiceClient } from '../_shared/auth.ts';
 import { COLORS, Color, STARTING_FEN } from '../_shared/rules/index.ts';
 
+const SEAT_TIMEOUT_MS = 30_000;
+
 function shufflePlayers(playerIds: string[]): [string, string, string, string] {
   const arr = [...playerIds];
   const rand = new Uint32Array(arr.length);
@@ -11,6 +13,56 @@ function shufflePlayers(playerIds: string[]): [string, string, string, string] {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return [arr[0], arr[1], arr[2], arr[3]];
+}
+
+/**
+ * Removes seated players from open rooms if they haven't sent a heartbeat within 30s,
+ * and closes any open rooms that become empty (or reassigns host_id if needed).
+ */
+async function sweepStaleSeats(admin: ReturnType<typeof createServiceClient>): Promise<number> {
+  const cutoffIso = new Date(Date.now() - SEAT_TIMEOUT_MS).toISOString();
+
+  const { data: openRooms } = await admin
+    .from('rooms')
+    .select('id, host_id')
+    .eq('status', 'open');
+
+  if (!openRooms || openRooms.length === 0) return 0;
+
+  const openRoomIds = openRooms.map((r) => r.id as string);
+  const { data: removed } = await admin
+    .from('room_seats')
+    .delete()
+    .in('room_id', openRoomIds)
+    .lt('last_seen_at', cutoffIso)
+    .select('room_id, player_id');
+
+  if (!removed || removed.length === 0) return 0;
+
+  const touchedRoomIds = Array.from(new Set(removed.map((r) => r.room_id as string)));
+  const hostByRoom = new Map(openRooms.map((r) => [r.id as string, r.host_id as string]));
+
+  for (const roomId of touchedRoomIds) {
+    const { data: remaining } = await admin
+      .from('room_seats')
+      .select('player_id')
+      .eq('room_id', roomId)
+      .order('joined_at', { ascending: true });
+
+    if (!remaining || remaining.length === 0) {
+      await admin.from('rooms').update({ status: 'closed' }).eq('id', roomId);
+    } else {
+      const currentHost = hostByRoom.get(roomId);
+      if (currentHost && !remaining.some((s) => s.player_id === currentHost)) {
+        await admin
+          .from('rooms')
+          .update({ host_id: remaining[0].player_id })
+          .eq('id', roomId);
+      }
+    }
+  }
+
+  return removed.length;
 }
 
 async function startGameForRoom(
@@ -78,16 +130,43 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders });
   }
   if (req.method !== 'POST') {
-    return errorResponse('Use POST with { action: "create" | "join" | "leave" | "start" }', 405);
+    return errorResponse(
+      'Use POST with { action: "create" | "join" | "leave" | "start" | "heartbeat" | "sweep" }',
+      405
+    );
   }
 
   try {
     const admin = createServiceClient();
+    const body = await req.json().catch(() => ({}));
+    const action = String(body.action ?? '').toLowerCase();
+
+    // Public sweep endpoint so any lobby viewer can expire disconnected seats (>30s)
+    if (action === 'sweep') {
+      const removed = await sweepStaleSeats(admin);
+      return jsonResponse({ swept: removed });
+    }
+
     const auth = await authenticateRequest(req, admin);
     if (!auth) return errorResponse('Unauthorized', 401);
 
-    const body = await req.json().catch(() => ({}));
-    const action = String(body.action ?? '').toLowerCase();
+    if (action === 'heartbeat') {
+      const nowIso = new Date().toISOString();
+      const roomId = typeof body.room_id === 'string' ? body.room_id.trim() : '';
+      let query = admin
+        .from('room_seats')
+        .update({ last_seen_at: nowIso })
+        .eq('player_id', auth.userId);
+      if (roomId) {
+        query = query.eq('room_id', roomId);
+      }
+      await query;
+      const removed = await sweepStaleSeats(admin);
+      return jsonResponse({ ok: true, swept: removed });
+    }
+
+    // Keep open rooms clean before any lobby mutation
+    await sweepStaleSeats(admin);
 
     if (action === 'create') {
       const name = String(body.name ?? `${auth.username}'s table`).trim().slice(0, 64);
@@ -121,7 +200,12 @@ Deno.serve(async (req) => {
 
       const { error: seatErr } = await admin
         .from('room_seats')
-        .insert({ room_id: room.id, seat: 'r', player_id: auth.userId });
+        .insert({
+          room_id: room.id,
+          seat: 'r',
+          player_id: auth.userId,
+          last_seen_at: new Date().toISOString(),
+        });
 
       if (seatErr) return errorResponse(seatErr.message, 500);
 
@@ -157,6 +241,11 @@ Deno.serve(async (req) => {
       const seats = (existingSeats ?? []) as Array<{ seat: Color; player_id: string }>;
       const alreadySeated = seats.find((s) => s.player_id === auth.userId);
       if (alreadySeated) {
+        await admin
+          .from('room_seats')
+          .update({ last_seen_at: new Date().toISOString() })
+          .eq('room_id', roomId)
+          .eq('player_id', auth.userId);
         return jsonResponse({ room, seat: alreadySeated.seat, player_id: auth.userId, already_joined: true });
       }
 
@@ -170,7 +259,12 @@ Deno.serve(async (req) => {
 
       const { error: insertErr } = await admin
         .from('room_seats')
-        .insert({ room_id: roomId, seat: seatToTake, player_id: auth.userId });
+        .insert({
+          room_id: roomId,
+          seat: seatToTake,
+          player_id: auth.userId,
+          last_seen_at: new Date().toISOString(),
+        });
 
       if (insertErr) return errorResponse(insertErr.message, 409);
 

@@ -269,6 +269,16 @@ export const App: React.FC = () => {
 
     fetchLobby();
 
+    // Sweep stale disconnected seats on entering Lobby and periodically while open rooms exist
+    callEdgeFunction('lobby', { action: 'sweep' }).catch(() => {});
+    const lobbyTick = window.setInterval(() => {
+      if (seatedOpenRoomIdsRef.current.length > 0 && accessTokenRef.current) {
+        callEdgeFunction('lobby', { action: 'heartbeat' }).catch(() => {});
+      } else {
+        callEdgeFunction('lobby', { action: 'sweep' }).catch(() => {});
+      }
+    }, 12_000);
+
     const channel = client
       .channel('lobby-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, fetchLobby)
@@ -277,6 +287,7 @@ export const App: React.FC = () => {
       .subscribe();
 
     return () => {
+      window.clearInterval(lobbyTick);
       client.removeChannel(channel);
     };
   }, [tab, activeGameId, userId]);

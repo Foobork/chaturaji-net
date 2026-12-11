@@ -133,7 +133,14 @@ class FlutterajiEngine:
 
 
 def wait_for_game_start(client: ChaturajiBotClient, room_id: str, poll_s: float = 0.75) -> str:
+    last_hb = time.monotonic()
     while True:
+        if time.monotonic() - last_hb >= 12.0:
+            try:
+                client.heartbeat(room_id)
+            except RuntimeError:
+                pass
+            last_hb = time.monotonic()
         rows = client._request("GET", f"/rest/v1/rooms?id=eq.{room_id}&select=game_id,status")
         if not rows:
             raise RuntimeError(f"Room {room_id} disappeared")

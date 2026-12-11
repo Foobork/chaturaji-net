@@ -61,6 +61,12 @@ class ChaturajiBotClient:
             payload["seat"] = seat
         return self._request("POST", "/functions/v1/lobby", payload)
 
+    def heartbeat(self, room_id: str | None = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {"action": "heartbeat"}
+        if room_id:
+            payload["room_id"] = room_id
+        return self._request("POST", "/functions/v1/lobby", payload)
+
     def list_open_rooms(self) -> list[dict[str, Any]]:
         query = urllib.parse.urlencode({"status": "eq.open", "select": "id,name,pool,created_at"})
         return self._request("GET", f"/rest/v1/rooms?{query}")
