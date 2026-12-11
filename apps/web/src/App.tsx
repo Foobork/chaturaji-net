@@ -418,152 +418,159 @@ export const App: React.FC = () => {
           />
         ) : (
           <>
-            {tab === 'sandbox' && (
-              <div className="arena-grid">
-                <Board
-                  board={sandboxBoard}
-                  interactive={seatControl[sandboxBoard.turn] === 'human'}
-                  orientation={sandboxOrientation}
-                  piecesFaceCenter={piecesFaceCenter}
-                  lastMove={sandboxLastMove}
-                  onMove={handleSandboxMove}
-                />
-
-                <div>
-                  <div className="card">
-                    <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                      <h2 style={{ margin: 0 }}>
-                        {sandboxBoard.gameOver
-                          ? `Game Over — ${sandboxBoard.termination}`
-                          : botThinking
-                            ? `${COLOR_NAMES[sandboxBoard.turn]} (Bot) thinking…`
-                            : `Turn: ${COLOR_NAMES[sandboxBoard.turn]}`}
-                      </h2>
-                      <div className="row">
-                        {!sandboxBoard.gameOver && seatControl[sandboxBoard.turn] === 'human' && (
-                          <button
-                            className="btn danger"
-                            onClick={() => handleSandboxMove('resign')}
-                          >
-                            Resign {COLOR_NAMES[sandboxBoard.turn]}
-                          </button>
-                        )}
-                        <button className="btn" onClick={rotateSandboxBoard} title="Rotate board 90°">
-                          ↻ Rotate ({COLOR_NAMES[sandboxOrientation]})
-                        </button>
-                        <button className="btn" onClick={resetSandbox}>
-                          Reset
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="players-grid">
-                      {COLORS.map((c) => (
-                        <div
-                          key={c}
-                          className={[
-                            'player-pill',
-                            c,
-                            !sandboxBoard.gameOver && sandboxBoard.turn === c ? 'active-turn' : '',
-                            !sandboxBoard.live[c] ? 'eliminated' : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                        >
-                          <div>
-                            <div className="row" style={{ gap: '0.35rem' }}>
-                              <strong>{COLOR_NAMES[c]}</strong>
-                              <button
-                                className="btn"
-                                style={{ padding: '0.1rem 0.4rem', fontSize: '0.72rem' }}
-                                onClick={() =>
-                                  setSeatControl((prev) => ({
-                                    ...prev,
-                                    [c]: prev[c] === 'human' ? 'bot' : 'human',
-                                  }))
-                                }
-                              >
-                                {seatControl[c] === 'bot' ? '🤖 Bot' : 'Human'}
-                              </button>
-                            </div>
-                            <div className="muted">
-                              {sandboxBoard.live[c] ? 'Active' : 'Eliminated'}
-                              {sandboxBoard.gameOver && winners.includes(c) ? ' • Winner' : ''}
-                            </div>
-                          </div>
-                          <div className="score-big">{sandboxBoard.points[c]}</div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="row" style={{ marginTop: '0.8rem', justifyContent: 'space-between' }}>
-                      <div className="row">
-                        <button
-                          className="btn"
-                          onClick={() => setSeatControl({ r: 'human', b: 'bot', y: 'bot', g: 'bot' })}
-                        >
-                          Play vs 3 Bots
-                        </button>
-                        <button
-                          className="btn"
-                          onClick={() => setSeatControl({ r: 'bot', b: 'bot', y: 'bot', g: 'bot' })}
-                        >
-                          4-Bot Battle
-                        </button>
-                        <button
-                          className="btn"
-                          onClick={() => setSeatControl({ r: 'human', b: 'human', y: 'human', g: 'human' })}
-                        >
-                          4 Humans
-                        </button>
-                      </div>
-                      <select
-                        value={botSims}
-                        onChange={(e) => setBotSims(Number(e.target.value))}
-                        title="Flutteraji MCTS simulations per move"
+            {tab === 'sandbox' && (() => {
+              const oIdx = COLORS.indexOf(sandboxOrientation);
+              const topColors: Color[] = [COLORS[(oIdx + 1) % 4], COLORS[(oIdx + 2) % 4]];
+              const bottomColors: Color[] = [COLORS[oIdx], COLORS[(oIdx + 3) % 4]];
+              const renderSandboxCard = (c: Color) => (
+                <div
+                  key={c}
+                  className={[
+                    'player-pill',
+                    c,
+                    !sandboxBoard.gameOver && sandboxBoard.turn === c ? 'active-turn' : '',
+                    !sandboxBoard.live[c] ? 'eliminated' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row" style={{ gap: '0.35rem' }}>
+                      <strong>{COLOR_NAMES[c]}</strong>
+                      <button
+                        className="btn"
+                        style={{ padding: '0.1rem 0.4rem', fontSize: '0.72rem' }}
+                        onClick={() =>
+                          setSeatControl((prev) => ({
+                            ...prev,
+                            [c]: prev[c] === 'human' ? 'bot' : 'human',
+                          }))
+                        }
                       >
-                        <option value={400}>Fast (400 sims)</option>
-                        <option value={1000}>Strong (1000 sims)</option>
-                        <option value={2500}>Max (2500 sims)</option>
-                      </select>
+                        {seatControl[c] === 'bot' ? '🤖 Bot' : 'Human'}
+                      </button>
                     </div>
+                    <div className="muted">
+                      {sandboxBoard.live[c] ? 'Active' : 'Eliminated'}
+                      {sandboxBoard.gameOver && winners.includes(c) ? ' • Winner' : ''}
+                    </div>
+                  </div>
+                  <div className="score-big">{sandboxBoard.points[c]}</div>
+                </div>
+              );
 
-                    {anyBotSeat && (
-                      <div className="muted" style={{ marginTop: '0.55rem' }}>
-                        WASM Engine:{' '}
-                        <strong>
-                          {wasmEngine.status === 'loading'
-                            ? 'Loading Flutteraji WASM + Gen 16 NNUE…'
-                            : wasmEngine.status === 'ready'
-                              ? wasmEngine.nnueLoaded
-                                ? 'Flutteraji Gen 16 NNUE Ready'
-                                : 'Flutteraji Ready (hand-crafted eval)'
-                              : wasmEngine.status === 'error'
-                                ? `Error: ${wasmEngine.error}`
-                                : 'Idle'}
-                        </strong>
-                        {lastBotInfo && <div>{lastBotInfo}</div>}
-                      </div>
-                    )}
+              return (
+                <div className="arena-grid">
+                  <div className="board-column">
+                    <div className="player-bar">{topColors.map(renderSandboxCard)}</div>
+                    <Board
+                      board={sandboxBoard}
+                      interactive={seatControl[sandboxBoard.turn] === 'human'}
+                      orientation={sandboxOrientation}
+                      piecesFaceCenter={piecesFaceCenter}
+                      lastMove={sandboxLastMove}
+                      onMove={handleSandboxMove}
+                    />
+                    <div className="player-bar">{bottomColors.map(renderSandboxCard)}</div>
                   </div>
 
-                  <div className="card">
-                    <h3>Move Log ({sandboxLog.length} plies)</h3>
-                    <div className="move-log">
-                      {sandboxLog.length === 0 ? (
-                        <span className="muted">Drag or click any piece of the active player to move.</span>
-                      ) : (
-                        sandboxLog.map((entry, idx) => (
-                          <span key={idx} className="move-chip">
-                            {idx + 1}. {entry}
-                          </span>
-                        ))
+                  <div>
+                    <div className="card">
+                      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                        <h2 style={{ margin: 0 }}>
+                          {sandboxBoard.gameOver
+                            ? `Game Over — ${sandboxBoard.termination}`
+                            : botThinking
+                              ? `${COLOR_NAMES[sandboxBoard.turn]} (Bot) thinking…`
+                              : `Turn: ${COLOR_NAMES[sandboxBoard.turn]}`}
+                        </h2>
+                        <div className="row">
+                          {!sandboxBoard.gameOver && seatControl[sandboxBoard.turn] === 'human' && (
+                            <button
+                              className="btn danger"
+                              onClick={() => handleSandboxMove('resign')}
+                            >
+                              Resign {COLOR_NAMES[sandboxBoard.turn]}
+                            </button>
+                          )}
+                          <button className="btn" onClick={rotateSandboxBoard} title="Rotate board 90°">
+                            ↻ Rotate ({COLOR_NAMES[sandboxOrientation]})
+                          </button>
+                          <button className="btn" onClick={resetSandbox}>
+                            Reset
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="row" style={{ justifyContent: 'space-between' }}>
+                        <div className="row">
+                          <button
+                            className="btn"
+                            onClick={() => setSeatControl({ r: 'human', b: 'bot', y: 'bot', g: 'bot' })}
+                          >
+                            Play vs 3 Bots
+                          </button>
+                          <button
+                            className="btn"
+                            onClick={() => setSeatControl({ r: 'bot', b: 'bot', y: 'bot', g: 'bot' })}
+                          >
+                            4-Bot Battle
+                          </button>
+                          <button
+                            className="btn"
+                            onClick={() => setSeatControl({ r: 'human', b: 'human', y: 'human', g: 'human' })}
+                          >
+                            4 Humans
+                          </button>
+                        </div>
+                        <select
+                          value={botSims}
+                          onChange={(e) => setBotSims(Number(e.target.value))}
+                          title="Flutteraji MCTS simulations per move"
+                        >
+                          <option value={400}>Fast (400 sims)</option>
+                          <option value={1000}>Strong (1000 sims)</option>
+                          <option value={2500}>Max (2500 sims)</option>
+                        </select>
+                      </div>
+
+                      {anyBotSeat && (
+                        <div className="muted" style={{ marginTop: '0.65rem' }}>
+                          WASM Engine:{' '}
+                          <strong>
+                            {wasmEngine.status === 'loading'
+                              ? 'Loading Flutteraji WASM + Gen 16 NNUE…'
+                              : wasmEngine.status === 'ready'
+                                ? wasmEngine.nnueLoaded
+                                  ? 'Flutteraji Gen 16 NNUE Ready'
+                                  : 'Flutteraji Ready (hand-crafted eval)'
+                                : wasmEngine.status === 'error'
+                                  ? `Error: ${wasmEngine.error}`
+                                  : 'Idle'}
+                          </strong>
+                          {lastBotInfo && <div>{lastBotInfo}</div>}
+                        </div>
                       )}
+                    </div>
+
+                    <div className="card">
+                      <h3>Move Log ({sandboxLog.length} plies)</h3>
+                      <div className="move-log">
+                        {sandboxLog.length === 0 ? (
+                          <span className="muted">Drag or click any piece of the active player to move.</span>
+                        ) : (
+                          sandboxLog.map((entry, idx) => (
+                            <span key={idx} className="move-chip">
+                              {idx + 1}. {entry}
+                            </span>
+                          ))
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {tab === 'lobby' && (
               <div>

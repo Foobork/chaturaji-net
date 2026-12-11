@@ -115,13 +115,26 @@ a {
 
 .arena-grid {
   display: grid;
-  grid-template-columns: min(680px, calc(100vh - 130px)) minmax(300px, 1fr);
+  grid-template-columns: min(640px, calc(100vh - 250px)) minmax(300px, 1fr);
   gap: 1.5rem;
   align-items: start;
 }
 
 .arena-grid > * {
   min-width: 0;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: 100%;
+}
+
+.player-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
 }
 
 @media (max-width: 1020px) {
@@ -136,7 +149,6 @@ a {
   grid-template-rows: repeat(8, 1fr);
   aspect-ratio: 1 / 1;
   width: 100%;
-  max-width: min(680px, calc(100vh - 130px));
   container-type: inline-size;
   border: 3px solid var(--border);
   border-radius: 8px;
@@ -290,10 +302,12 @@ a {
   border: 1px solid var(--border);
   border-left: 4px solid var(--border);
   border-radius: 8px;
-  padding: 0.65rem 0.75rem;
+  padding: 0.5rem 0.7rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 .player-pill.r { border-left-color: var(--red); }

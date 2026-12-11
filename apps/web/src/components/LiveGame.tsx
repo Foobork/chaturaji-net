@@ -350,19 +350,77 @@ export const LiveGame: React.FC<LiveGameProps> = ({
       )}
 
       <div className="arena-grid">
-        <Board
-          board={board}
-          interactive={Boolean(mySeat && game.status === 'active' && !submitting)}
-          allowedColor={mySeat}
-          orientation={orientation}
-          piecesFaceCenter={piecesFaceCenter}
-          lastMove={lastMove}
-          onMove={handleSubmitMove}
-        />
+        {(() => {
+          const oIdx = COLORS.indexOf(orientation);
+          const topColors: Color[] = [COLORS[(oIdx + 1) % 4], COLORS[(oIdx + 2) % 4]];
+          const bottomColors: Color[] = [COLORS[oIdx], COLORS[(oIdx + 3) % 4]];
+
+          const renderLiveCard = (c: Color) => {
+            const pid = seatPlayerId(game, c);
+            const prof = profiles[pid];
+            const isTurn = game.status === 'active' && game.turn === c;
+            const isAlive = board.live[c];
+            const isWinner = Boolean(game.winners?.includes(c));
+            const baseClock = seatClockMs(game, c);
+            const liveClock = isTurn ? Math.max(0, baseClock - elapsedActiveMs) : baseClock;
+
+            return (
+              <div
+                key={c}
+                className={[
+                  'player-pill',
+                  c,
+                  isTurn ? 'active-turn' : '',
+                  !isAlive ? 'eliminated' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div className="row" style={{ gap: '0.3rem' }}>
+                    <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {prof?.username ?? COLOR_NAMES[c]}
+                    </strong>
+                    {prof?.is_bot && <span className="badge">BOT</span>}
+                  </div>
+                  <div className="muted">
+                    {COLOR_NAMES[c]} • {prof ? prof.rating : '—'}
+                    {mySeat === c ? ' • You' : ''}
+                    {!isAlive ? ' • Out' : ''}
+                    {isWinner ? ' • Winner' : ''}
+                  </div>
+                </div>
+
+                <div style={{ textAlign: 'right' }}>
+                  <div className="score-big">{board.points[c]}</div>
+                  <div className={`clock ${isTurn ? 'ticking' : ''} ${liveClock < 15_000 ? 'low' : ''}`}>
+                    {formatClock(liveClock)}
+                  </div>
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="board-column">
+              <div className="player-bar">{topColors.map(renderLiveCard)}</div>
+              <Board
+                board={board}
+                interactive={Boolean(mySeat && game.status === 'active' && !submitting)}
+                allowedColor={mySeat}
+                orientation={orientation}
+                piecesFaceCenter={piecesFaceCenter}
+                lastMove={lastMove}
+                onMove={handleSubmitMove}
+              />
+              <div className="player-bar">{bottomColors.map(renderLiveCard)}</div>
+            </div>
+          );
+        })()}
 
         <div>
           <div className="card">
-            <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
               <h2 style={{ margin: 0 }}>
                 {game.status === 'active'
                   ? isMyTurn
@@ -381,54 +439,6 @@ export const LiveGame: React.FC<LiveGameProps> = ({
                   Resign
                 </button>
               )}
-            </div>
-
-            <div className="players-grid">
-              {COLORS.map((c) => {
-                const pid = seatPlayerId(game, c);
-                const prof = profiles[pid];
-                const isTurn = game.status === 'active' && game.turn === c;
-                const isAlive = board.live[c];
-                const isWinner = Boolean(game.winners?.includes(c));
-                const baseClock = seatClockMs(game, c);
-                const liveClock = isTurn ? Math.max(0, baseClock - elapsedActiveMs) : baseClock;
-
-                return (
-                  <div
-                    key={c}
-                    className={[
-                      'player-pill',
-                      c,
-                      isTurn ? 'active-turn' : '',
-                      !isAlive ? 'eliminated' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div className="row" style={{ gap: '0.3rem' }}>
-                        <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {prof?.username ?? COLOR_NAMES[c]}
-                        </strong>
-                        {prof?.is_bot && <span className="badge">BOT</span>}
-                      </div>
-                      <div className="muted">
-                        {COLOR_NAMES[c]} • {prof ? prof.rating : '—'}
-                        {mySeat === c ? ' • You' : ''}
-                        {!isAlive ? ' • Out' : ''}
-                        {isWinner ? ' • Winner' : ''}
-                      </div>
-                    </div>
-
-                    <div style={{ textAlign: 'right' }}>
-                      <div className="score-big">{board.points[c]}</div>
-                      <div className={`clock ${isTurn ? 'ticking' : ''} ${liveClock < 15_000 ? 'low' : ''}`}>
-                        {formatClock(liveClock)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           </div>
 
