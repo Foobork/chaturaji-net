@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   COLORS,
   COLOR_NAMES,
@@ -9,10 +9,12 @@ import {
 import { Board } from './Board';
 import { MoveList } from './MoveList';
 import { callEdgeFunction, supabase } from '../lib/supabase';
+import { useFlutterajiWasm } from '../lib/useFlutterajiWasm';
 
 export interface GameRow {
   id: string;
   room_id: string | null;
+  host_id?: string | null;
   status: 'active' | 'finished' | 'aborted';
   pool: string;
   rated: boolean;
@@ -58,6 +60,7 @@ interface PlayerProfile {
   id: string;
   username: string;
   is_bot: boolean;
+  is_house_bot?: boolean;
   engine_name: string | null;
   rating: number;
 }
@@ -114,6 +117,8 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [orientation, setOrientation] = useState<Color>('r');
   const [userRotated, setUserRotated] = useState(false);
+  const [botThinking, setBotThinking] = useState(false);
+  const botTriggeredPlyRef = useRef<number>(-1);
 
   // Load initial game, moves, and player profiles + subscribe to Realtime updates
   useEffect(() => {
@@ -149,7 +154,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
       const [{ data: profileData }, { data: movesData }] = await Promise.all([
         client
           .from('profiles')
-          .select('id, username, is_bot, engine_name, rating')
+          .select('id, username, is_bot, is_house_bot, engine_name, rating')
           .in('id', playerIds),
         client
           .from('game_moves')
@@ -229,6 +234,64 @@ export const LiveGame: React.FC<LiveGameProps> = ({
     }
     return null;
   }, [game, currentUserId]);
+
+  const hasHouseBots = useMemo(
+    () => Object.values(profiles).some((p) => Boolean(p.is_house_bot)),
+    [profiles]
+  );
+
+  const shouldDriveHouseBots = Boolean(
+    game &&
+      game.status === 'active' &&
+      currentUserId &&
+      hasHouseBots &&
+      (game.host_id === currentUserId || (!game.host_id && mySeat !== null))
+  );
+
+  const wasmEngine = useFlutterajiWasm(shouldDriveHouseBots);
+
+  // Automatically drive built-in house WASM bot seats on the host's browser
+  useEffect(() => {
+    if (!shouldDriveHouseBots || !game || game.status !== 'active') return;
+    if (wasmEngine.status !== 'ready' || submitting) return;
+
+    const turnPlayerId = seatPlayerId(game, game.turn);
+    const turnProfile = profiles[turnPlayerId];
+    if (!turnProfile?.is_house_bot) return;
+    if (botTriggeredPlyRef.current === game.ply) return;
+
+    botTriggeredPlyRef.current = game.ply;
+    let cancelled = false;
+    setBotThinking(true);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await wasmEngine.search(game.fen, 1000);
+        if (cancelled) return;
+        const moveRes = await callEdgeFunction<{ game: GameRow }>('move', {
+          game_id: game.id,
+          uci: res.uci,
+        });
+        if (!cancelled && moveRes.game) {
+          setGame(moveRes.game);
+          setNowMs(Date.now());
+        }
+      } catch (err) {
+        if (!cancelled) {
+          botTriggeredPlyRef.current = -1;
+          setError(err instanceof Error ? err.message : 'House bot move failed');
+        }
+      } finally {
+        if (!cancelled) setBotThinking(false);
+      }
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      setBotThinking(false);
+    };
+  }, [shouldDriveHouseBots, game, profiles, wasmEngine.status, wasmEngine.search, submitting]);
 
   // Auto-orient board to the player's own seat unless they manually rotated
   useEffect(() => {
@@ -427,7 +490,9 @@ export const LiveGame: React.FC<LiveGameProps> = ({
                   {game.status === 'active'
                     ? isMyTurn
                       ? `Your Turn (${COLOR_NAMES[game.turn]})`
-                      : `Turn: ${COLOR_NAMES[game.turn]}`
+                      : botThinking
+                        ? `🤖 ${profiles[seatPlayerId(game, game.turn)]?.username ?? COLOR_NAMES[game.turn]} thinking…`
+                        : `Turn: ${COLOR_NAMES[game.turn]}`
                     : (() => {
                         const winList =
                           game.winners && game.winners.length > 0

@@ -36,6 +36,7 @@ interface RoomSeatRow {
 interface RoomRow {
   id: string;
   name: string;
+  host_id: string;
   pool: string;
   status: string;
   initial_time_ms: number;
@@ -235,7 +236,7 @@ export const App: React.FC = () => {
         client
           .from('rooms')
           .select(
-            'id, name, pool, status, initial_time_ms, increment_ms, rated, game_id, room_seats(seat, player_id, profiles(username, is_bot, rating))'
+            'id, name, host_id, pool, status, initial_time_ms, increment_ms, rated, game_id, room_seats(seat, player_id, profiles(username, is_bot, rating))'
           )
           .in('status', ['open', 'in_game'])
           .order('created_at', { ascending: false })
@@ -418,6 +419,23 @@ export const App: React.FC = () => {
       setLobbyMsg('Left table.');
     } catch (err) {
       setLobbyMsg(err instanceof Error ? err.message : 'Failed to leave room');
+    }
+  };
+
+  const handleAddBot = async (roomId: string) => {
+    setLobbyMsg(null);
+    try {
+      const res = await callEdgeFunction<{ game: { id: string } | null }>('lobby', {
+        action: 'add_bot',
+        room_id: roomId,
+      });
+      if (res.game?.id) {
+        openGame(res.game.id);
+      } else {
+        setLobbyMsg('Added Flutteraji WASM bot to table.');
+      }
+    } catch (err) {
+      setLobbyMsg(err instanceof Error ? err.message : 'Failed to add bot');
     }
   };
 
@@ -762,22 +780,32 @@ export const App: React.FC = () => {
                                   {Math.round(r.increment_ms / 1000)}
                                 </td>
                                 <td>
-                                  {alreadyIn ? (
-                                    <button
-                                      className="btn danger"
-                                      onClick={() => handleLeaveRoom(r.id)}
-                                    >
-                                      Leave
-                                    </button>
-                                  ) : (
-                                    <button
-                                      className="btn primary"
-                                      disabled={!userId}
-                                      onClick={() => handleJoinRoom(r.id)}
-                                    >
-                                      Join
-                                    </button>
-                                  )}
+                                  <div className="row" style={{ gap: '0.4rem' }}>
+                                    {r.host_id === userId && r.pool !== 'human' && openSlots > 0 && (
+                                      <button
+                                        className="btn primary"
+                                        onClick={() => handleAddBot(r.id)}
+                                      >
+                                        + Add Bot
+                                      </button>
+                                    )}
+                                    {alreadyIn ? (
+                                      <button
+                                        className="btn danger"
+                                        onClick={() => handleLeaveRoom(r.id)}
+                                      >
+                                        Leave
+                                      </button>
+                                    ) : (
+                                      <button
+                                        className="btn primary"
+                                        disabled={!userId}
+                                        onClick={() => handleJoinRoom(r.id)}
+                                      >
+                                        Join
+                                      </button>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             );

@@ -3,6 +3,12 @@ import { authenticateRequest, createServiceClient } from '../_shared/auth.ts';
 import { COLORS, Color, STARTING_FEN } from '../_shared/rules/index.ts';
 
 const SEAT_TIMEOUT_MS = 30_000;
+const HOUSE_BOT_IDS = [
+  '00000000-0000-4000-8000-000000000001',
+  '00000000-0000-4000-8000-000000000002',
+  '00000000-0000-4000-8000-000000000003',
+] as const;
+const HOUSE_BOT_SET = new Set<string>(HOUSE_BOT_IDS);
 
 function shufflePlayers(playerIds: string[]): [string, string, string, string] {
   const arr = [...playerIds];
@@ -49,14 +55,17 @@ async function sweepStaleSeats(admin: ReturnType<typeof createServiceClient>): P
       .eq('room_id', roomId)
       .order('joined_at', { ascending: true });
 
-    if (!remaining || remaining.length === 0) {
+    const humanRemaining = (remaining ?? []).filter((s) => !HOUSE_BOT_SET.has(s.player_id as string));
+
+    if (humanRemaining.length === 0) {
+      await admin.from('room_seats').delete().eq('room_id', roomId);
       await admin.from('rooms').update({ status: 'closed' }).eq('id', roomId);
     } else {
       const currentHost = hostByRoom.get(roomId);
-      if (currentHost && !remaining.some((s) => s.player_id === currentHost)) {
+      if (currentHost && !humanRemaining.some((s) => s.player_id === currentHost)) {
         await admin
           .from('rooms')
-          .update({ host_id: remaining[0].player_id })
+          .update({ host_id: humanRemaining[0].player_id })
           .eq('id', roomId);
       }
     }
@@ -69,6 +78,7 @@ async function startGameForRoom(
   admin: ReturnType<typeof createServiceClient>,
   room: {
     id: string;
+    host_id: string;
     pool: string;
     rated: boolean;
     initial_time_ms: number;
@@ -87,6 +97,7 @@ async function startGameForRoom(
     .from('games')
     .insert({
       room_id: room.id,
+      host_id: room.host_id,
       status: 'active',
       pool: room.pool,
       rated: room.rated,
@@ -161,6 +172,21 @@ Deno.serve(async (req) => {
         query = query.eq('room_id', roomId);
       }
       await query;
+
+      // Also keep house bots alive in any open rooms hosted by this user
+      const { data: hostedRooms } = await admin
+        .from('rooms')
+        .select('id')
+        .eq('status', 'open')
+        .eq('host_id', auth.userId);
+      if (hostedRooms && hostedRooms.length > 0) {
+        await admin
+          .from('room_seats')
+          .update({ last_seen_at: nowIso })
+          .in('room_id', hostedRooms.map((r) => r.id))
+          .in('player_id', [...HOUSE_BOT_IDS]);
+      }
+
       const removed = await sweepStaleSeats(admin);
       return jsonResponse({ ok: true, swept: removed });
     }
@@ -287,6 +313,64 @@ Deno.serve(async (req) => {
       });
     }
 
+    if (action === 'add_bot') {
+      const roomId = String(body.room_id ?? '').trim();
+      if (!roomId) return errorResponse('room_id is required');
+
+      const { data: room } = await admin
+        .from('rooms')
+        .select('*')
+        .eq('id', roomId)
+        .maybeSingle();
+
+      if (!room) return errorResponse('Room not found', 404);
+      if (room.status !== 'open') return errorResponse('Room is no longer open', 409);
+      if (room.host_id !== auth.userId) {
+        return errorResponse('Only the table creator can add bots', 403);
+      }
+      if (room.pool === 'human') {
+        return errorResponse('Cannot add bots to a Humans Only table', 403);
+      }
+
+      const { data: existingSeats } = await admin
+        .from('room_seats')
+        .select('seat, player_id')
+        .eq('room_id', roomId);
+
+      const seats = (existingSeats ?? []) as Array<{ seat: Color; player_id: string }>;
+      const takenSeats = new Set(seats.map((s) => s.seat));
+      const takenPlayers = new Set(seats.map((s) => s.player_id));
+
+      const seatToTake = COLORS.find((c) => !takenSeats.has(c));
+      if (!seatToTake) return errorResponse('Room is already full', 409);
+
+      const botId = HOUSE_BOT_IDS.find((id) => !takenPlayers.has(id));
+      if (!botId) return errorResponse('Maximum of 3 house bots already added', 409);
+
+      const { error: insertErr } = await admin
+        .from('room_seats')
+        .insert({
+          room_id: roomId,
+          seat: seatToTake,
+          player_id: botId,
+          last_seen_at: new Date().toISOString(),
+        });
+
+      if (insertErr) return errorResponse(insertErr.message, 409);
+
+      const updatedSeats = [...seats, { seat: seatToTake, player_id: botId }];
+      let startedGame = null;
+      if (updatedSeats.length === 4) {
+        startedGame = await startGameForRoom(admin, room, updatedSeats);
+      }
+
+      return jsonResponse({
+        room: startedGame ? { ...room, status: 'in_game', game_id: startedGame.id } : room,
+        bot_id: botId,
+        game: startedGame,
+      });
+    }
+
     if (action === 'leave') {
       const roomId = String(body.room_id ?? '').trim();
       if (!roomId) return errorResponse('room_id is required');
@@ -312,12 +396,17 @@ Deno.serve(async (req) => {
         .eq('room_id', roomId)
         .order('joined_at', { ascending: true });
 
-      if (!remainingSeats || remainingSeats.length === 0) {
+      const humanRemaining = (remainingSeats ?? []).filter(
+        (s) => !HOUSE_BOT_SET.has(s.player_id as string)
+      );
+
+      if (humanRemaining.length === 0) {
+        await admin.from('room_seats').delete().eq('room_id', roomId);
         await admin.from('rooms').update({ status: 'closed' }).eq('id', roomId);
       } else if (room.host_id === auth.userId) {
         await admin
           .from('rooms')
-          .update({ host_id: remainingSeats[0].player_id })
+          .update({ host_id: humanRemaining[0].player_id })
           .eq('id', roomId);
       }
 

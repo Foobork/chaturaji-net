@@ -109,7 +109,26 @@ Deno.serve(async (req) => {
     const turn = game.turn as Color;
     const expectedPlayerId = seatPlayerId(game, turn);
     if (expectedPlayerId !== auth.userId) {
-      return errorResponse(`It is currently ${turn}'s turn`, 403);
+      // Allow the game's host (or a seated human player) to submit moves for built-in house WASM bots
+      const { data: turnProfile } = await admin
+        .from('profiles')
+        .select('is_house_bot')
+        .eq('id', expectedPlayerId)
+        .maybeSingle();
+
+      const seatedIds = [
+        String(game.red_id),
+        String(game.blue_id),
+        String(game.yellow_id),
+        String(game.green_id),
+      ];
+      const canDriveHouseBot =
+        Boolean(turnProfile?.is_house_bot) &&
+        (String(game.host_id ?? '') === auth.userId || seatedIds.includes(auth.userId));
+
+      if (!canDriveHouseBot) {
+        return errorResponse(`It is currently ${turn}'s turn`, 403);
+      }
     }
 
     // Reconstruct full board state + repetition history from game_moves
