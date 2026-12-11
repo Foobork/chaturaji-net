@@ -7,6 +7,7 @@ import {
   uciToMove,
 } from '@chaturaji/rules';
 import { Board } from './Board';
+import { MoveList } from './MoveList';
 import { callEdgeFunction, supabase } from '../lib/supabase';
 
 export interface GameRow {
@@ -443,24 +444,17 @@ export const LiveGame: React.FC<LiveGameProps> = ({
           </div>
 
           <div className="card">
-            <h3>Live Move Log ({moves.length} plies)</h3>
-            <div className="move-log">
-              {moves.length === 0 ? (
-                <span className="muted">Waiting for Red's opening move…</span>
-              ) : (
-                moves.map((m) => {
-                  const capTag = m.capture_points > 0 ? ` (+${m.capture_points})` : '';
-                  const chkTag = m.check_bonus > 0 ? ` (+${m.check_bonus}chk)` : '';
-                  return (
-                    <span key={m.ply} className="move-chip">
-                      {m.ply}. {m.seat.toUpperCase()}:{m.uci}
-                      {capTag}
-                      {chkTag}
-                    </span>
-                  );
-                })
-              )}
-            </div>
+            <h3>Live Moves ({moves.length} plies)</h3>
+            <MoveList
+              moves={moves.map((m) => ({
+                ply: m.ply,
+                seat: m.seat,
+                uci: m.uci,
+                capturePoints: m.capture_points,
+                checkBonus: m.check_bonus,
+              }))}
+              emptyMessage="Waiting for Red's opening move…"
+            />
           </div>
         </div>
       </div>

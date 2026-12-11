@@ -10,6 +10,7 @@ import { AuthModal } from './components/AuthModal';
 import { Board } from './components/Board';
 import { BotGuide } from './components/BotGuide';
 import { GameRow, LiveGame } from './components/LiveGame';
+import { MoveEntry, MoveList } from './components/MoveList';
 import { callEdgeFunction, isSupabaseConfigured, supabase } from './lib/supabase';
 import { useFlutterajiWasm } from './lib/useFlutterajiWasm';
 
@@ -80,7 +81,7 @@ export const App: React.FC = () => {
 
   // Local Sandbox / Play vs WASM Bot board state
   const [sandboxBoard, setSandboxBoard] = useState<ChaturajiBoard>(() => new ChaturajiBoard(STARTING_FEN));
-  const [sandboxLog, setSandboxLog] = useState<string[]>([]);
+  const [sandboxLog, setSandboxLog] = useState<MoveEntry[]>([]);
   const [sandboxLastMove, setSandboxLastMove] = useState<{ from: number; to: number } | null>(null);
   const [seatControl, setSeatControl] = useState<Record<Color, 'human' | 'bot'>>({
     r: 'human',
@@ -234,9 +235,16 @@ export const App: React.FC = () => {
     const res = next.makeUciMove(uci);
     setSandboxBoard(next);
     setSandboxLastMove(res.move.resign ? null : { from: res.move.from, to: res.move.to });
-    const bonusTag = res.checkBonus > 0 ? ` (+${res.checkBonus}chk)` : '';
-    const capTag = res.capturePoints > 0 ? ` (+${res.capturePoints})` : '';
-    setSandboxLog((prev) => [...prev, `${res.mover.toUpperCase()}:${res.uci}${capTag}${bonusTag}`]);
+    setSandboxLog((prev) => [
+      ...prev,
+      {
+        ply: next.ply,
+        seat: res.mover,
+        uci: res.uci,
+        capturePoints: res.capturePoints,
+        checkBonus: res.checkBonus,
+      },
+    ]);
   };
 
   const resetSandbox = () => {
@@ -554,18 +562,11 @@ export const App: React.FC = () => {
                     </div>
 
                     <div className="card">
-                      <h3>Move Log ({sandboxLog.length} plies)</h3>
-                      <div className="move-log">
-                        {sandboxLog.length === 0 ? (
-                          <span className="muted">Drag or click any piece of the active player to move.</span>
-                        ) : (
-                          sandboxLog.map((entry, idx) => (
-                            <span key={idx} className="move-chip">
-                              {idx + 1}. {entry}
-                            </span>
-                          ))
-                        )}
-                      </div>
+                      <h3>Moves ({sandboxLog.length} plies)</h3>
+                      <MoveList
+                        moves={sandboxLog}
+                        emptyMessage="Drag or click any piece of the active player to move."
+                      />
                     </div>
                   </div>
                 </div>
