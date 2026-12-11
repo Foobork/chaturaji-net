@@ -33,3 +33,6 @@ verify_jwt = false
 
 [functions.bot-token]
 verify_jwt = false
+
+[functions.auth-register]
+verify_jwt = false

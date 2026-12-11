@@ -1,5 +1,14 @@
-import React, { useState } from 'react';
-import { callEdgeFunction, isSupabaseConfigured } from '../lib/supabase';
+import React, { useCallback, useEffect, useState } from 'react';
+import { callEdgeFunction, isSupabaseConfigured, supabase } from '../lib/supabase';
+
+interface BotTokenRow {
+  id: string;
+  name: string;
+  token_prefix: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
 
 interface BotGuideProps {
   signedIn: boolean;
@@ -9,8 +18,26 @@ export const BotGuide: React.FC<BotGuideProps> = ({ signedIn }) => {
   const [tokenName, setTokenName] = useState('flutteraji-bot');
   const [engineName, setEngineName] = useState('Flutteraji Gen16');
   const [mintedToken, setMintedToken] = useState<string | null>(null);
+  const [tokens, setTokens] = useState<BotTokenRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const loadTokens = useCallback(async () => {
+    if (!supabase || !signedIn) {
+      setTokens([]);
+      return;
+    }
+    const { data } = await supabase
+      .from('bot_tokens')
+      .select('id, name, token_prefix, last_used_at, revoked_at, created_at')
+      .is('revoked_at', null)
+      .order('created_at', { ascending: false });
+    if (data) setTokens(data as BotTokenRow[]);
+  }, [signedIn]);
+
+  useEffect(() => {
+    loadTokens();
+  }, [loadTokens]);
 
   const handleMint = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,10 +50,21 @@ export const BotGuide: React.FC<BotGuideProps> = ({ signedIn }) => {
         mark_as_bot: true,
       });
       setMintedToken(res.token);
+      await loadTokens();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create token');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRevoke = async (tokenId: string) => {
+    setError(null);
+    try {
+      await callEdgeFunction('bot-token', { token_id: tokenId }, 'DELETE');
+      await loadTokens();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke token');
     }
   };
 
@@ -81,13 +119,41 @@ export const BotGuide: React.FC<BotGuideProps> = ({ signedIn }) => {
         )}
       </div>
 
-      <div className="card">
-        <h3>Quickstart with Python Bot SDK</h3>
-        <pre className="code-block">{`export CHATURAJI_API_URL="https://YOUR_PROJECT_REF.supabase.co"
-export CHATURAJI_ANON_KEY="YOUR_SUPABASE_ANON_KEY"
-export CHATURAJI_BOT_TOKEN="chat_your_secret_token"
+      {signedIn && tokens.length > 0 && (
+        <div className="card">
+          <h3>Active Bot Tokens</h3>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>Prefix</th>
+                <th>Last Used</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {tokens.map((t) => (
+                <tr key={t.id}>
+                  <td>{t.name}</td>
+                  <td><code>{t.token_prefix}…</code></td>
+                  <td className="muted">
+                    {t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'Never'}
+                  </td>
+                  <td>
+                    <button className="btn danger" onClick={() => handleRevoke(t.id)}>
+                      Revoke
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
-python bots/python/random_bot.py --room <ROOM_ID>`}</pre>
+      <div className="card">
+        <h3>Quickstart with Flutteraji Python Adapter</h3>
+        <pre className="code-block">{`python bots/python/flutteraji_bot.py --token chat_your_secret_token --auto --loop --iterations 1500`}</pre>
       </div>
 
       <div className="card">

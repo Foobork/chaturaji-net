@@ -6,6 +6,7 @@ import {
   Color,
   STARTING_FEN,
 } from '@chaturaji/rules';
+import { AuthModal } from './components/AuthModal';
 import { Board } from './components/Board';
 import { BotGuide } from './components/BotGuide';
 import { GameRow, LiveGame } from './components/LiveGame';
@@ -37,6 +38,14 @@ interface LeaderboardRow {
   global_rank: number;
 }
 
+interface UserProfile {
+  id: string;
+  username: string;
+  is_bot: boolean;
+  engine_name: string | null;
+  rating: number;
+}
+
 function getInitialGameIdFromUrl(): string | null {
   const params = new URLSearchParams(window.location.search);
   return params.get('game');
@@ -47,7 +56,8 @@ export const App: React.FC = () => {
   const [tab, setTab] = useState<Tab>(initialGameId ? 'lobby' : 'sandbox');
   const [activeGameId, setActiveGameId] = useState<string | null>(initialGameId);
   const [userId, setUserId] = useState<string | null>(null);
-  const [authStatus, setAuthStatus] = useState<string>('');
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Local Sandbox / Play vs WASM Bot board state
   const [sandboxBoard, setSandboxBoard] = useState<ChaturajiBoard>(() => new ChaturajiBoard(STARTING_FEN));
@@ -97,13 +107,30 @@ export const App: React.FC = () => {
     setTab(next);
   };
 
+  const loadProfile = async (uid: string | null) => {
+    if (!supabase || !uid) {
+      setProfile(null);
+      return;
+    }
+    const { data } = await supabase
+      .from('profiles')
+      .select('id, username, is_bot, engine_name, rating')
+      .eq('id', uid)
+      .maybeSingle();
+    if (data) setProfile(data as UserProfile);
+  };
+
   useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => {
-      setUserId(data.session?.user.id ?? null);
+      const uid = data.session?.user.id ?? null;
+      setUserId(uid);
+      loadProfile(uid);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user.id ?? null);
+      const uid = session?.user.id ?? null;
+      setUserId(uid);
+      loadProfile(uid);
     });
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -172,16 +199,10 @@ export const App: React.FC = () => {
       });
   }, [tab]);
 
-  const signInGuest = async () => {
-    if (!supabase) return;
-    setAuthStatus('Signing in…');
-    const { error } = await supabase.auth.signInAnonymously();
-    setAuthStatus(error ? error.message : '');
-  };
-
   const signOut = async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
+    setProfile(null);
   };
 
   const handleSandboxMove = (uci: string) => {
@@ -318,22 +339,32 @@ export const App: React.FC = () => {
           {isSupabaseConfigured ? (
             userId ? (
               <>
-                <span className="muted">ID: {userId.slice(0, 8)}</span>
+                <span className="row" style={{ gap: '0.35rem' }}>
+                  <strong>{profile?.username ?? userId.slice(0, 8)}</strong>
+                  {profile?.is_bot && <span className="badge">BOT</span>}
+                  {profile && <span className="muted">({profile.rating})</span>}
+                </span>
                 <button className="btn" onClick={signOut}>
                   Sign out
                 </button>
               </>
             ) : (
-              <button className="btn primary" onClick={signInGuest}>
-                Play as Guest
+              <button className="btn primary" onClick={() => setShowAuthModal(true)}>
+                Sign In / Register
               </button>
             )
           ) : (
             <span className="muted">Local Sandbox Mode</span>
           )}
-          {authStatus && <span className="muted">{authStatus}</span>}
         </div>
       </header>
+
+      {showAuthModal && (
+        <AuthModal
+          onClose={() => setShowAuthModal(false)}
+          onSuccess={() => loadProfile(userId)}
+        />
+      )}
 
       <main className="container">
         {!isSupabaseConfigured && (
