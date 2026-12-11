@@ -420,23 +420,6 @@ export const LiveGame: React.FC<LiveGameProps> = ({
 
   return (
     <div>
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.85rem' }}>
-        <div className="row">
-          <span className={`live-pill ${game.status === 'active' ? 'live' : ''}`}>
-            {game.status === 'active' ? '● LIVE' : `Finished (${game.termination ?? 'ended'})`}
-          </span>
-          <span className="muted">
-            {mySeat ? `Playing as ${COLOR_NAMES[mySeat]}` : 'Spectating'} •{' '}
-            {Math.round(game.initial_time_ms / 60000)}+{Math.round(game.increment_ms / 1000)} •{' '}
-            {game.rated ? 'Rated' : 'Casual'}
-          </span>
-        </div>
-
-        <button className="btn" onClick={rotateBoard} title="Rotate board 90°">
-          ↻ Rotate ({COLOR_NAMES[orientation]})
-        </button>
-      </div>
-
       {error && (
         <div className="banner" style={{ borderColor: '#b91c1c', color: '#fca5a5' }}>
           {error}
@@ -514,6 +497,19 @@ export const LiveGame: React.FC<LiveGameProps> = ({
 
         <div>
           <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.65rem' }}>
+              <div className="row" style={{ gap: '0.5rem' }}>
+                <span className={`live-pill ${game.status === 'active' ? 'live' : ''}`}>
+                  {game.status === 'active' ? '● LIVE' : 'Finished'}
+                </span>
+                <span className="muted">
+                  {mySeat ? `Playing as ${COLOR_NAMES[mySeat]}` : 'Spectating'} •{' '}
+                  {Math.round(game.initial_time_ms / 60000)}+{Math.round(game.increment_ms / 1000)} •{' '}
+                  {game.rated ? 'Rated' : 'Casual'}
+                </span>
+              </div>
+            </div>
+
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <div>
                 <h2 style={{ margin: 0 }}>
@@ -545,16 +541,21 @@ export const LiveGame: React.FC<LiveGameProps> = ({
                 )}
               </div>
 
-              {mySeat && game.status === 'active' && board.live[mySeat] && (
-                <button
-                  className="btn danger"
-                  disabled={!isMyTurn}
-                  title={isMyTurn ? 'Resign your seat' : 'You can resign on your turn'}
-                  onClick={() => handleSubmitMove('resign')}
-                >
-                  Resign
+              <div className="row">
+                {mySeat && game.status === 'active' && board.live[mySeat] && (
+                  <button
+                    className="btn danger"
+                    disabled={!isMyTurn}
+                    title={isMyTurn ? 'Resign your seat' : 'You can resign on your turn'}
+                    onClick={() => handleSubmitMove('resign')}
+                  >
+                    Resign
+                  </button>
+                )}
+                <button className="btn" onClick={rotateBoard} title="Rotate board 90°">
+                  ↻ Rotate ({COLOR_NAMES[orientation]})
                 </button>
-              )}
+              </div>
             </div>
           </div>
 
