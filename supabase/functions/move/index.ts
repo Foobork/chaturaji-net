@@ -108,7 +108,19 @@ Deno.serve(async (req) => {
 
     const turn = game.turn as Color;
     const expectedPlayerId = seatPlayerId(game, turn);
-    if (expectedPlayerId !== auth.userId) {
+    const isClaimTimeout = rawUci === 'claim_timeout';
+    const seatedIds = [
+      String(game.red_id),
+      String(game.blue_id),
+      String(game.yellow_id),
+      String(game.green_id),
+    ];
+
+    if (isClaimTimeout) {
+      if (!seatedIds.includes(auth.userId) && String(game.host_id ?? '') !== auth.userId) {
+        return errorResponse('Only players in this game can claim a timeout', 403);
+      }
+    } else if (expectedPlayerId !== auth.userId) {
       // Allow the game's host (or a seated human player) to submit moves for built-in house WASM bots
       const { data: turnProfile } = await admin
         .from('profiles')
@@ -116,12 +128,6 @@ Deno.serve(async (req) => {
         .eq('id', expectedPlayerId)
         .maybeSingle();
 
-      const seatedIds = [
-        String(game.red_id),
-        String(game.blue_id),
-        String(game.yellow_id),
-        String(game.green_id),
-      ];
       const canDriveHouseBot =
         Boolean(turnProfile?.is_house_bot) &&
         (String(game.host_id ?? '') === auth.userId || seatedIds.includes(auth.userId));
@@ -156,7 +162,14 @@ Deno.serve(async (req) => {
     let clockAfterMs = Math.max(0, remainingBeforeInc);
     let timedOut = false;
 
-    if (remainingBeforeInc <= 0 && rawUci !== 'resign') {
+    if (isClaimTimeout) {
+      if (remainingBeforeInc > 0) {
+        return errorResponse('Active player still has time remaining', 409);
+      }
+      effectiveUci = 'resign';
+      clockAfterMs = 0;
+      timedOut = true;
+    } else if (remainingBeforeInc <= 0 && rawUci !== 'resign') {
       // Flagged on time -> auto-resign seat
       effectiveUci = 'resign';
       clockAfterMs = 0;

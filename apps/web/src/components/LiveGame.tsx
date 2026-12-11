@@ -119,6 +119,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   const [userRotated, setUserRotated] = useState(false);
   const [botThinking, setBotThinking] = useState(false);
   const botTriggeredPlyRef = useRef<number>(-1);
+  const timeoutClaimedPlyRef = useRef<number>(-1);
 
   // Load initial game, moves, and player profiles + subscribe to Realtime updates
   useEffect(() => {
@@ -316,6 +317,32 @@ export const LiveGame: React.FC<LiveGameProps> = ({
     submitting,
   ]);
 
+  // Automatically claim timeout when the active player's clock hits 0:00
+  useEffect(() => {
+    if (!game || game.status !== 'active' || game.ply === 0) return;
+    if (!mySeat && game.host_id !== currentUserId) return;
+    if (timeoutClaimedPlyRef.current === game.ply) return;
+
+    const elapsed = Math.max(0, nowMs - new Date(game.last_move_at).getTime());
+    const remaining = seatClockMs(game, game.turn) - elapsed;
+    if (remaining > 0) return;
+
+    timeoutClaimedPlyRef.current = game.ply;
+    callEdgeFunction<{ game: GameRow }>('move', {
+      game_id: game.id,
+      uci: 'claim_timeout',
+    })
+      .then((res) => {
+        if (res.game) {
+          setGame(res.game);
+          setNowMs(Date.now());
+        }
+      })
+      .catch(() => {
+        // Another client may have claimed it first, or server clock had slight skew
+        timeoutClaimedPlyRef.current = -1;
+      });
+  }, [game, nowMs, mySeat, currentUserId]);
   // Auto-orient board to the player's own seat unless they manually rotated
   useEffect(() => {
     if (mySeat && !userRotated) {
