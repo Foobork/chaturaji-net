@@ -58,6 +58,25 @@ export const App: React.FC = () => {
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [piecesFaceCenter, setPiecesFaceCenter] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('chaturaji.piecesFaceCenter') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const togglePiecesFaceCenter = () => {
+    setPiecesFaceCenter((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('chaturaji.piecesFaceCenter', String(next));
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   // Local Sandbox / Play vs WASM Bot board state
   const [sandboxBoard, setSandboxBoard] = useState<ChaturajiBoard>(() => new ChaturajiBoard(STARTING_FEN));
@@ -336,6 +355,14 @@ export const App: React.FC = () => {
         </nav>
 
         <div className="row">
+          <label className="checkbox-row" style={{ fontSize: '0.84rem', marginRight: '0.4rem' }}>
+            <input
+              type="checkbox"
+              checked={piecesFaceCenter}
+              onChange={togglePiecesFaceCenter}
+            />
+            <span>Pieces face center</span>
+          </label>
           {isSupabaseConfigured ? (
             userId ? (
               <>
@@ -380,6 +407,7 @@ export const App: React.FC = () => {
           <LiveGame
             gameId={activeGameId}
             currentUserId={userId}
+            piecesFaceCenter={piecesFaceCenter}
             onBack={closeGame}
           />
         ) : (
@@ -389,6 +417,7 @@ export const App: React.FC = () => {
                 <Board
                   board={sandboxBoard}
                   interactive={seatControl[sandboxBoard.turn] === 'human'}
+                  piecesFaceCenter={piecesFaceCenter}
                   lastMove={sandboxLastMove}
                   onMove={handleSandboxMove}
                 />

@@ -5,7 +5,15 @@ interface ChessPieceProps {
   color: Color;
   type: PieceType;
   dead?: boolean;
+  faceCenter?: boolean;
 }
+
+const FACE_CENTER_DEG: Record<Color, number> = {
+  r: 0,
+  b: 90,
+  y: 180,
+  g: -90,
+};
 
 const PALETTE: Record<Color | 'dead', { fill: string; stroke: string; detail: string }> = {
   r: { fill: '#dc352c', stroke: '#1c1917', detail: '#fca5a5' },
@@ -19,12 +27,19 @@ const PALETTE: Record<Color | 'dead', { fill: string; stroke: string; detail: st
  * Staunton-style vector chess pieces (45x45 viewBox) inspired by classic Lichess / chess.com sets,
  * colored for 4-player Chaturaji with crisp dark outlines for contrast on both light and dark squares.
  */
-export const ChessPiece: React.FC<ChessPieceProps> = ({ color, type, dead = false }) => {
+export const ChessPiece: React.FC<ChessPieceProps> = ({
+  color,
+  type,
+  dead = false,
+  faceCenter = false,
+}) => {
   const { fill, stroke, detail } = dead ? PALETTE.dead : PALETTE[color];
+  const deg = faceCenter ? FACE_CENTER_DEG[color] : 0;
 
   return (
     <svg
       className={`piece-svg ${dead ? 'dead' : ''}`}
+      style={deg !== 0 ? { rotate: `${deg}deg` } : undefined}
       viewBox="0 0 45 45"
       aria-hidden="true"
     >

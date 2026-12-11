@@ -15,6 +15,7 @@ interface BoardProps {
   interactive?: boolean;
   /** Restrict moves to a specific seat color (undefined = allow any active turn, e.g. sandbox). */
   allowedColor?: Color | null;
+  piecesFaceCenter?: boolean;
   lastMove?: { from: number; to: number } | null;
   onMove?: (uci: string) => void;
 }
@@ -36,6 +37,7 @@ export const Board: React.FC<BoardProps> = ({
   board,
   interactive = true,
   allowedColor,
+  piecesFaceCenter = false,
   lastMove = null,
   onMove,
 }) => {
@@ -212,7 +214,12 @@ export const Board: React.FC<BoardProps> = ({
         >
           {piece && (
             <div className={`piece-holder ${isDraggingOrigin ? 'dragging-origin' : ''}`}>
-              <ChessPiece color={piece.color} type={piece.type} dead={piece.dead} />
+              <ChessPiece
+                color={piece.color}
+                type={piece.type}
+                dead={piece.dead}
+                faceCenter={piecesFaceCenter}
+              />
             </div>
           )}
           {isLegalTarget && !piece && <span className="dot" />}
@@ -243,7 +250,11 @@ export const Board: React.FC<BoardProps> = ({
             transform: `translate3d(${drag.x - drag.sqSize / 2}px, ${drag.y - drag.sqSize / 2}px, 0) scale(1.12)`,
           }}
         >
-          <ChessPiece color={drag.piece.color} type={drag.piece.type} />
+          <ChessPiece
+            color={drag.piece.color}
+            type={drag.piece.type}
+            faceCenter={piecesFaceCenter}
+          />
         </div>
       )}
     </>

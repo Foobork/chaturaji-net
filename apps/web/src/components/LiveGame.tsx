@@ -64,6 +64,7 @@ interface PlayerProfile {
 interface LiveGameProps {
   gameId: string;
   currentUserId: string | null;
+  piecesFaceCenter?: boolean;
   onBack: () => void;
 }
 
@@ -96,7 +97,12 @@ function seatClockMs(game: GameRow, seat: Color): number {
   }
 }
 
-export const LiveGame: React.FC<LiveGameProps> = ({ gameId, currentUserId, onBack }) => {
+export const LiveGame: React.FC<LiveGameProps> = ({
+  gameId,
+  currentUserId,
+  piecesFaceCenter = false,
+  onBack,
+}) => {
   const [game, setGame] = useState<GameRow | null>(null);
   const [moves, setMoves] = useState<GameMoveRow[]>([]);
   const [profiles, setProfiles] = useState<Record<string, PlayerProfile>>({});
@@ -329,6 +335,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({ gameId, currentUserId, onBac
           board={board}
           interactive={Boolean(mySeat && game.status === 'active' && !submitting)}
           allowedColor={mySeat}
+          piecesFaceCenter={piecesFaceCenter}
           lastMove={lastMove}
           onMove={handleSubmitMove}
         />
