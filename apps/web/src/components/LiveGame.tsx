@@ -422,9 +422,6 @@ export const LiveGame: React.FC<LiveGameProps> = ({
     <div>
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.85rem' }}>
         <div className="row">
-          <button className="btn" onClick={onBack}>
-            ← Back to Lobby
-          </button>
           <span className={`live-pill ${game.status === 'active' ? 'live' : ''}`}>
             {game.status === 'active' ? '● LIVE' : `Finished (${game.termination ?? 'ended'})`}
           </span>
