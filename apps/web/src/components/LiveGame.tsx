@@ -185,7 +185,13 @@ export const LiveGame: React.FC<LiveGameProps> = ({
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
         (payload) => {
-          setGame(payload.new as GameRow);
+          const next = payload.new as GameRow;
+          setGame((prev) => {
+            if (prev && prev.ply === next.ply && prev.status === next.status) {
+              return prev;
+            }
+            return next;
+          });
           setNowMs(Date.now());
         }
       )
@@ -250,26 +256,32 @@ export const LiveGame: React.FC<LiveGameProps> = ({
 
   const wasmEngine = useFlutterajiWasm(shouldDriveHouseBots);
 
+  const gameStatus = game?.status ?? null;
+  const gamePly = game?.ply ?? -1;
+  const gameTurn = game?.turn ?? null;
+  const gameFen = game?.fen ?? '';
+  const gameRowId = game?.id ?? '';
+
   // Automatically drive built-in house WASM bot seats on the host's browser
   useEffect(() => {
-    if (!shouldDriveHouseBots || !game || game.status !== 'active') return;
+    if (!shouldDriveHouseBots || !gameRowId || gameStatus !== 'active' || !gameTurn) return;
     if (wasmEngine.status !== 'ready' || submitting) return;
 
-    const turnPlayerId = seatPlayerId(game, game.turn);
+    const turnPlayerId = seatPlayerId(game!, gameTurn);
     const turnProfile = profiles[turnPlayerId];
     if (!turnProfile?.is_house_bot) return;
-    if (botTriggeredPlyRef.current === game.ply) return;
+    if (botTriggeredPlyRef.current === gamePly) return;
 
-    botTriggeredPlyRef.current = game.ply;
+    botTriggeredPlyRef.current = gamePly;
     let cancelled = false;
     setBotThinking(true);
 
     const timer = window.setTimeout(async () => {
       try {
-        const res = await wasmEngine.search(game.fen, 1000);
+        const res = await wasmEngine.search(gameFen, 1000);
         if (cancelled) return;
         const moveRes = await callEdgeFunction<{ game: GameRow }>('move', {
-          game_id: game.id,
+          game_id: gameRowId,
           uci: res.uci,
         });
         if (!cancelled && moveRes.game) {
@@ -291,7 +303,18 @@ export const LiveGame: React.FC<LiveGameProps> = ({
       window.clearTimeout(timer);
       setBotThinking(false);
     };
-  }, [shouldDriveHouseBots, game, profiles, wasmEngine.status, wasmEngine.search, submitting]);
+  }, [
+    shouldDriveHouseBots,
+    gameRowId,
+    gameStatus,
+    gamePly,
+    gameTurn,
+    gameFen,
+    profiles,
+    wasmEngine.status,
+    wasmEngine.search,
+    submitting,
+  ]);
 
   // Auto-orient board to the player's own seat unless they manually rotated
   useEffect(() => {
