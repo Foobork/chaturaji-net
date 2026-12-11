@@ -41,3 +41,29 @@ export async function callEdgeFunction<T>(
   }
   return json as T;
 }
+
+/**
+ * Fires a keepalive POST to an Edge Function so it completes reliably during
+ * `pagehide` / `beforeunload` when a user closes or refreshes the browser tab.
+ */
+export function fireEdgeFunctionKeepalive(
+  fnName: string,
+  payload: Record<string, unknown>,
+  accessToken: string | null
+): void {
+  if (!supabaseUrl || !supabaseAnonKey || !accessToken) return;
+  try {
+    void fetch(`${supabaseUrl}/functions/v1/${fnName}`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Best-effort during page unload
+  }
+}

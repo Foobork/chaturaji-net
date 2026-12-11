@@ -195,13 +195,19 @@ Deno.serve(async (req) => {
         .eq('room_id', roomId)
         .eq('player_id', auth.userId);
 
-      const { count } = await admin
+      const { data: remainingSeats } = await admin
         .from('room_seats')
-        .select('player_id', { count: 'exact', head: true })
-        .eq('room_id', roomId);
+        .select('player_id')
+        .eq('room_id', roomId)
+        .order('joined_at', { ascending: true });
 
-      if ((count ?? 0) === 0 || room.host_id === auth.userId) {
+      if (!remainingSeats || remainingSeats.length === 0) {
         await admin.from('rooms').update({ status: 'closed' }).eq('id', roomId);
+      } else if (room.host_id === auth.userId) {
+        await admin
+          .from('rooms')
+          .update({ host_id: remainingSeats[0].player_id })
+          .eq('id', roomId);
       }
 
       return jsonResponse({ left: true, room_id: roomId });

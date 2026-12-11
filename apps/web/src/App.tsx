@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COLORS,
   COLOR_NAMES,
@@ -11,7 +11,12 @@ import { Board } from './components/Board';
 import { BotGuide } from './components/BotGuide';
 import { GameRow, LiveGame } from './components/LiveGame';
 import { MoveEntry, MoveList } from './components/MoveList';
-import { callEdgeFunction, isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  callEdgeFunction,
+  fireEdgeFunctionKeepalive,
+  isSupabaseConfigured,
+  supabase,
+} from './lib/supabase';
 import { useFlutterajiWasm } from './lib/useFlutterajiWasm';
 
 type Tab = 'sandbox' | 'lobby' | 'leaderboard' | 'bots';
@@ -59,6 +64,8 @@ export const App: React.FC = () => {
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const accessTokenRef = useRef<string | null>(null);
+  const seatedOpenRoomIdsRef = useRef<string[]>([]);
   const [piecesFaceCenter, setPiecesFaceCenter] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('chaturaji.piecesFaceCenter') === 'true';
@@ -127,7 +134,25 @@ export const App: React.FC = () => {
     window.history.replaceState({}, '', url.toString());
   };
 
+  const leaveAllSeatedOpenRooms = useCallback((useKeepalive: boolean) => {
+    const ids = seatedOpenRoomIdsRef.current;
+    if (ids.length === 0) return;
+    seatedOpenRoomIdsRef.current = [];
+    for (const roomId of ids) {
+      if (useKeepalive) {
+        fireEdgeFunctionKeepalive('lobby', { action: 'leave', room_id: roomId }, accessTokenRef.current);
+      } else {
+        callEdgeFunction('lobby', { action: 'leave', room_id: roomId }).catch(() => {
+          // Best-effort cleanup
+        });
+      }
+    }
+  }, []);
+
   const switchTab = (next: Tab) => {
+    if (tab === 'lobby' && next !== 'lobby') {
+      leaveAllSeatedOpenRooms(false);
+    }
     if (activeGameId) closeGame();
     setTab(next);
   };
@@ -149,16 +174,45 @@ export const App: React.FC = () => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => {
       const uid = data.session?.user.id ?? null;
+      accessTokenRef.current = data.session?.access_token ?? null;
       setUserId(uid);
       loadProfile(uid);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const uid = session?.user.id ?? null;
+      accessTokenRef.current = session?.access_token ?? null;
       setUserId(uid);
       loadProfile(uid);
     });
     return () => listener.subscription.unsubscribe();
   }, []);
+
+  // Track which open rooms the current user is seated in, and auto-leave on page close/refresh
+  useEffect(() => {
+    if (!userId) {
+      seatedOpenRoomIdsRef.current = [];
+      return;
+    }
+    seatedOpenRoomIdsRef.current = rooms
+      .filter(
+        (r) =>
+          r.status === 'open' &&
+          r.room_seats?.some((s) => s.player_id === userId)
+      )
+      .map((r) => r.id);
+  }, [rooms, userId]);
+
+  useEffect(() => {
+    const handlePageExit = () => {
+      leaveAllSeatedOpenRooms(true);
+    };
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
+    return () => {
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+    };
+  }, [leaveAllSeatedOpenRooms]);
 
   useEffect(() => {
     const client = supabase;
@@ -226,7 +280,9 @@ export const App: React.FC = () => {
 
   const signOut = async () => {
     if (!supabase) return;
+    leaveAllSeatedOpenRooms(false);
     await supabase.auth.signOut();
+    accessTokenRef.current = null;
     setProfile(null);
   };
 
@@ -326,6 +382,19 @@ export const App: React.FC = () => {
   };
 
   const winners = useMemo(() => sandboxBoard.getWinners(), [sandboxBoard]);
+
+  const handleLeaveRoom = async (roomId: string) => {
+    setLobbyMsg(null);
+    try {
+      await callEdgeFunction('lobby', {
+        action: 'leave',
+        room_id: roomId,
+      });
+      setLobbyMsg('Left table.');
+    } catch (err) {
+      setLobbyMsg(err instanceof Error ? err.message : 'Failed to leave room');
+    }
+  };
 
   return (
     <>
@@ -638,13 +707,22 @@ export const App: React.FC = () => {
                                   {Math.round(r.increment_ms / 1000)}
                                 </td>
                                 <td>
-                                  <button
-                                    className="btn primary"
-                                    disabled={!userId || alreadyIn}
-                                    onClick={() => handleJoinRoom(r.id)}
-                                  >
-                                    {alreadyIn ? 'Seated' : 'Join'}
-                                  </button>
+                                  {alreadyIn ? (
+                                    <button
+                                      className="btn danger"
+                                      onClick={() => handleLeaveRoom(r.id)}
+                                    >
+                                      Leave
+                                    </button>
+                                  ) : (
+                                    <button
+                                      className="btn primary"
+                                      disabled={!userId}
+                                      onClick={() => handleJoinRoom(r.id)}
+                                    >
+                                      Join
+                                    </button>
+                                  )}
                                 </td>
                               </tr>
                             );
