@@ -579,13 +579,22 @@ export const App: React.FC = () => {
                   <div>
                     <div className="card">
                       <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                        <h2 style={{ margin: 0 }}>
-                          {sandboxBoard.gameOver
-                            ? `Game Over — ${sandboxBoard.termination}`
-                            : botThinking
-                              ? `${COLOR_NAMES[sandboxBoard.turn]} (Bot) thinking…`
-                              : `Turn: ${COLOR_NAMES[sandboxBoard.turn]}`}
-                        </h2>
+                        <div>
+                          <h2 style={{ margin: 0 }}>
+                            {sandboxBoard.gameOver
+                              ? winners.length === 1
+                                ? `🏆 ${COLOR_NAMES[winners[0]]} wins! (${sandboxBoard.points[winners[0]]} pts)`
+                                : `🏆 Tie: ${winners.map((c) => COLOR_NAMES[c]).join(' & ')} (${sandboxBoard.points[winners[0]]} pts)`
+                              : botThinking
+                                ? `${COLOR_NAMES[sandboxBoard.turn]} (Bot) thinking…`
+                                : `Turn: ${COLOR_NAMES[sandboxBoard.turn]}`}
+                          </h2>
+                          {sandboxBoard.gameOver && sandboxBoard.termination && (
+                            <div className="muted" style={{ marginTop: '0.2rem' }}>
+                              {sandboxBoard.termination.replace(/_/g, ' ')}
+                            </div>
+                          )}
+                        </div>
                         <div className="row">
                           {!sandboxBoard.gameOver && seatControl[sandboxBoard.turn] === 'human' && (
                             <button

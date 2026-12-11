@@ -422,13 +422,33 @@ export const LiveGame: React.FC<LiveGameProps> = ({
         <div>
           <div className="card">
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <h2 style={{ margin: 0 }}>
-                {game.status === 'active'
-                  ? isMyTurn
-                    ? `Your Turn (${COLOR_NAMES[game.turn]})`
-                    : `Turn: ${COLOR_NAMES[game.turn]}`
-                  : `Game Over — ${game.termination ?? 'finished'}`}
-              </h2>
+              <div>
+                <h2 style={{ margin: 0 }}>
+                  {game.status === 'active'
+                    ? isMyTurn
+                      ? `Your Turn (${COLOR_NAMES[game.turn]})`
+                      : `Turn: ${COLOR_NAMES[game.turn]}`
+                    : (() => {
+                        const winList =
+                          game.winners && game.winners.length > 0
+                            ? game.winners
+                            : board.getWinners();
+                        const topPts = board.points[winList[0]];
+                        const labels = winList.map((c) => {
+                          const name = profiles[seatPlayerId(game, c)]?.username;
+                          return name ? `${name} (${COLOR_NAMES[c]})` : COLOR_NAMES[c];
+                        });
+                        return winList.length === 1
+                          ? `🏆 ${labels[0]} wins! (${topPts} pts)`
+                          : `🏆 Tie: ${labels.join(' & ')} (${topPts} pts)`;
+                      })()}
+                </h2>
+                {game.status !== 'active' && game.termination && (
+                  <div className="muted" style={{ marginTop: '0.2rem' }}>
+                    {game.termination.replace(/_/g, ' ')}
+                  </div>
+                )}
+              </div>
 
               {mySeat && game.status === 'active' && board.live[mySeat] && (
                 <button
