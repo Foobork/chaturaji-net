@@ -1,0 +1,17 @@
+name: Supabase Keepalive
+
+on:
+  schedule:
+    # Ping once daily at 04:15 UTC to prevent Supabase Free tier 7-day inactivity pause
+    - cron: '15 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping health endpoint
+        if: ${{ secrets.SUPABASE_URL != '' }}
+        run: |
+          curl -fsS "${{ secrets.SUPABASE_URL }}/functions/v1/health" \
+            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}"

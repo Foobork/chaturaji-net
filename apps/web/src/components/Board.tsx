@@ -1,0 +1,251 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChaturajiBoard,
+  Color,
+  Move,
+  Piece,
+  makeSq,
+  moveToUci,
+  sqToAlgebraic,
+} from '@chaturaji/rules';
+import { ChessPiece } from './ChessPiece';
+
+interface BoardProps {
+  board: ChaturajiBoard;
+  interactive?: boolean;
+  /** Restrict moves to a specific seat color (undefined = allow any active turn, e.g. sandbox). */
+  allowedColor?: Color | null;
+  lastMove?: { from: number; to: number } | null;
+  onMove?: (uci: string) => void;
+}
+
+interface DragState {
+  fromSq: number;
+  piece: Piece;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  sqSize: number;
+  moved: boolean;
+  hoverSq: number | null;
+  wasSelectedBefore: boolean;
+}
+
+export const Board: React.FC<BoardProps> = ({
+  board,
+  interactive = true,
+  allowedColor,
+  lastMove = null,
+  onMove,
+}) => {
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [selectedSq, setSelectedSq] = useState<number | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+
+  const canActNow =
+    interactive &&
+    !board.gameOver &&
+    (allowedColor === undefined || allowedColor === board.turn);
+
+  const legalMoves = useMemo(() => board.getLegalMoves(false), [board, board.ply, board.turn]);
+
+  // Clear selection/drag if board position changes externally
+  useEffect(() => {
+    setSelectedSq(null);
+    setDrag(null);
+  }, [board.ply, board.turn]);
+
+  const activeFromSq = drag ? drag.fromSq : selectedSq;
+
+  const legalTargets = useMemo(() => {
+    const map = new Map<number, Move>();
+    if (activeFromSq === null) return map;
+    for (const m of legalMoves) {
+      if (m.from === activeFromSq) {
+        map.set(m.to, m);
+      }
+    }
+    return map;
+  }, [legalMoves, activeFromSq]);
+
+  const sqFromPoint = useCallback((clientX: number, clientY: number): number | null => {
+    const el = boardRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (
+      clientX < rect.left ||
+      clientX >= rect.right ||
+      clientY < rect.top ||
+      clientY >= rect.bottom
+    ) {
+      return null;
+    }
+    const file = Math.min(7, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 8)));
+    const rowFromTop = Math.min(7, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * 8)));
+    const rank = 7 - rowFromTop;
+    return makeSq(file, rank);
+  }, []);
+
+  useEffect(() => {
+    if (!drag) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      const moved = drag.moved || dx * dx + dy * dy > 16;
+      const hoverSq = sqFromPoint(e.clientX, e.clientY);
+      setDrag((prev) =>
+        prev
+          ? {
+              ...prev,
+              x: e.clientX,
+              y: e.clientY,
+              moved,
+              hoverSq,
+            }
+          : null
+      );
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const dropSq = sqFromPoint(e.clientX, e.clientY);
+      if (drag.moved) {
+        if (dropSq !== null && dropSq !== drag.fromSq) {
+          const move = legalTargets.get(dropSq);
+          if (move) {
+            setSelectedSq(null);
+            setDrag(null);
+            onMove?.(moveToUci(move));
+            return;
+          }
+        }
+        // Dropped on invalid square or back on origin -> cancel drag
+        setSelectedSq(null);
+      } else {
+        // Treated as a click on the piece -> toggle selection
+        setSelectedSq(drag.wasSelectedBefore ? null : drag.fromSq);
+      }
+      setDrag(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [drag, legalTargets, onMove, sqFromPoint]);
+
+  const handleSquarePointerDown = (sq: number, e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canActNow) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    // If a piece is already selected and user clicks/taps a legal destination square, move immediately
+    if (selectedSq !== null) {
+      const move = legalTargets.get(sq);
+      if (move) {
+        setSelectedSq(null);
+        onMove?.(moveToUci(move));
+        return;
+      }
+    }
+
+    const piece = board.squares[sq];
+    if (piece && !piece.dead && piece.color === board.turn) {
+      e.preventDefault();
+      const rect = boardRef.current?.getBoundingClientRect();
+      const sqSize = rect ? rect.width / 8 : 72;
+      const wasSelectedBefore = selectedSq === sq;
+      setSelectedSq(sq);
+      setDrag({
+        fromSq: sq,
+        piece,
+        startX: e.clientX,
+        startY: e.clientY,
+        x: e.clientX,
+        y: e.clientY,
+        sqSize,
+        moved: false,
+        hoverSq: sq,
+        wasSelectedBefore,
+      });
+    } else {
+      setSelectedSq(null);
+    }
+  };
+
+  const cells: React.ReactNode[] = [];
+  for (let rank = 7; rank >= 0; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const sq = makeSq(file, rank);
+      const isLight = (file + rank) % 2 === 1;
+      const piece = board.squares[sq];
+      const isSelected = activeFromSq === sq;
+      const isLegalTarget = legalTargets.has(sq);
+      const isLast = lastMove && (lastMove.from === sq || lastMove.to === sq);
+      const isDraggingOrigin = Boolean(drag?.moved && drag.fromSq === sq);
+      const isDropHover = Boolean(drag?.moved && drag.hoverSq === sq && isLegalTarget);
+      const isMovable = Boolean(
+        canActNow && piece && !piece.dead && piece.color === board.turn
+      );
+
+      const className = [
+        'sq',
+        isLight ? 'light' : 'dark',
+        isSelected ? 'selected' : '',
+        isLast ? 'last-move' : '',
+        isDropHover ? 'drop-hover' : '',
+        isMovable ? 'movable' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      cells.push(
+        <div
+          key={sq}
+          className={className}
+          onPointerDown={(e) => handleSquarePointerDown(sq, e)}
+          title={sqToAlgebraic(sq)}
+        >
+          {piece && (
+            <div className={`piece-holder ${isDraggingOrigin ? 'dragging-origin' : ''}`}>
+              <ChessPiece color={piece.color} type={piece.type} dead={piece.dead} />
+            </div>
+          )}
+          {isLegalTarget && !piece && <span className="dot" />}
+          {isLegalTarget && piece && <span className="ring" />}
+          {(rank === 0 || file === 7) && (
+            <span className="coord">{sqToAlgebraic(sq)}</span>
+          )}
+        </div>
+      );
+    }
+  }
+
+  return (
+    <>
+      <div
+        ref={boardRef}
+        className={`board-wrap ${drag?.moved ? 'is-dragging' : ''}`}
+      >
+        {cells}
+      </div>
+
+      {drag?.moved && (
+        <div
+          className="drag-ghost"
+          style={{
+            width: drag.sqSize,
+            height: drag.sqSize,
+            transform: `translate3d(${drag.x - drag.sqSize / 2}px, ${drag.y - drag.sqSize / 2}px, 0) scale(1.12)`,
+          }}
+        >
+          <ChessPiece color={drag.piece.color} type={drag.piece.type} />
+        </div>
+      )}
+    </>
+  );
+};

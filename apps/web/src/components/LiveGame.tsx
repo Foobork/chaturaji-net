@@ -1,0 +1,432 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  COLORS,
+  COLOR_NAMES,
+  ChaturajiBoard,
+  Color,
+  uciToMove,
+} from '@chaturaji/rules';
+import { Board } from './Board';
+import { callEdgeFunction, supabase } from '../lib/supabase';
+
+export interface GameRow {
+  id: string;
+  room_id: string | null;
+  status: 'active' | 'finished' | 'aborted';
+  pool: string;
+  rated: boolean;
+  initial_time_ms: number;
+  increment_ms: number;
+  red_id: string;
+  blue_id: string;
+  yellow_id: string;
+  green_id: string;
+  fen: string;
+  turn: Color;
+  ply: number;
+  half_move_clock: number;
+  points_r: number;
+  points_b: number;
+  points_y: number;
+  points_g: number;
+  clock_r_ms: number;
+  clock_b_ms: number;
+  clock_y_ms: number;
+  clock_g_ms: number;
+  last_move_at: string;
+  termination: string | null;
+  winners: Color[] | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+interface GameMoveRow {
+  id: number;
+  game_id: string;
+  ply: number;
+  seat: Color;
+  uci: string;
+  fen_after: string;
+  capture_points: number;
+  check_bonus: number;
+  clock_after_ms: number;
+  created_at: string;
+}
+
+interface PlayerProfile {
+  id: string;
+  username: string;
+  is_bot: boolean;
+  engine_name: string | null;
+  rating: number;
+}
+
+interface LiveGameProps {
+  gameId: string;
+  currentUserId: string | null;
+  onBack: () => void;
+}
+
+function formatClock(ms: number): string {
+  const clamped = Math.max(0, ms);
+  if (clamped < 10_000) {
+    return `0:0${(clamped / 1000).toFixed(1)}`;
+  }
+  const totalSec = Math.ceil(clamped / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function seatPlayerId(game: GameRow, seat: Color): string {
+  switch (seat) {
+    case 'r': return game.red_id;
+    case 'b': return game.blue_id;
+    case 'y': return game.yellow_id;
+    case 'g': return game.green_id;
+  }
+}
+
+function seatClockMs(game: GameRow, seat: Color): number {
+  switch (seat) {
+    case 'r': return game.clock_r_ms;
+    case 'b': return game.clock_b_ms;
+    case 'y': return game.clock_y_ms;
+    case 'g': return game.clock_g_ms;
+  }
+}
+
+export const LiveGame: React.FC<LiveGameProps> = ({ gameId, currentUserId, onBack }) => {
+  const [game, setGame] = useState<GameRow | null>(null);
+  const [moves, setMoves] = useState<GameMoveRow[]>([]);
+  const [profiles, setProfiles] = useState<Record<string, PlayerProfile>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Load initial game, moves, and player profiles + subscribe to Realtime updates
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+
+    let cancelled = false;
+
+    const loadAll = async () => {
+      setLoading(true);
+      setError(null);
+
+      const { data: gameData, error: gameErr } = await client
+        .from('games')
+        .select('*')
+        .eq('id', gameId)
+        .maybeSingle();
+
+      if (cancelled) return;
+      if (gameErr || !gameData) {
+        setError(gameErr?.message ?? 'Game not found');
+        setLoading(false);
+        return;
+      }
+
+      const row = gameData as GameRow;
+      setGame(row);
+
+      const playerIds = Array.from(
+        new Set([row.red_id, row.blue_id, row.yellow_id, row.green_id])
+      );
+
+      const [{ data: profileData }, { data: movesData }] = await Promise.all([
+        client
+          .from('profiles')
+          .select('id, username, is_bot, engine_name, rating')
+          .in('id', playerIds),
+        client
+          .from('game_moves')
+          .select('*')
+          .eq('game_id', gameId)
+          .order('ply', { ascending: true }),
+      ]);
+
+      if (cancelled) return;
+      if (profileData) {
+        const map: Record<string, PlayerProfile> = {};
+        for (const p of profileData as PlayerProfile[]) {
+          map[p.id] = p;
+        }
+        setProfiles(map);
+      }
+      if (movesData) {
+        setMoves(movesData as GameMoveRow[]);
+      }
+      setLoading(false);
+    };
+
+    loadAll();
+
+    const channel = client
+      .channel(`game-${gameId}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
+        (payload) => {
+          setGame(payload.new as GameRow);
+          setNowMs(Date.now());
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'game_moves', filter: `game_id=eq.${gameId}` },
+        (payload) => {
+          const nextMove = payload.new as GameMoveRow;
+          setMoves((prev) =>
+            prev.some((m) => m.ply === nextMove.ply)
+              ? prev
+              : [...prev, nextMove].sort((a, b) => a.ply - b.ply)
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      client.removeChannel(channel);
+    };
+  }, [gameId]);
+
+  // Smooth ticking clock for the active player
+  useEffect(() => {
+    if (!game || game.status !== 'active' || game.ply === 0) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 200);
+    return () => window.clearInterval(timer);
+  }, [game?.status, game?.ply, game?.last_move_at]);
+
+  const board = useMemo(() => {
+    if (!game) return null;
+    const b = new ChaturajiBoard(game.fen);
+    b.ply = game.ply;
+    b.halfMoveClock = game.half_move_clock;
+    if (game.status !== 'active') {
+      b.gameOver = true;
+    }
+    return b;
+  }, [game]);
+
+  const mySeat: Color | null = useMemo(() => {
+    if (!game || !currentUserId) return null;
+    for (const c of COLORS) {
+      if (seatPlayerId(game, c) === currentUserId) return c;
+    }
+    return null;
+  }, [game, currentUserId]);
+
+  const lastMove = useMemo(() => {
+    if (moves.length === 0) return null;
+    const latest = moves[moves.length - 1];
+    if (latest.uci === 'resign') return null;
+    try {
+      const m = uciToMove(latest.uci);
+      return m.resign ? null : { from: m.from, to: m.to };
+    } catch {
+      return null;
+    }
+  }, [moves]);
+
+  const handleSubmitMove = async (uci: string) => {
+    if (!game || submitting || game.status !== 'active') return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await callEdgeFunction<{ game: GameRow }>('move', {
+        game_id: game.id,
+        uci,
+      });
+      if (res.game) {
+        setGame(res.game);
+        setNowMs(Date.now());
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Move rejected');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    const url = `${window.location.origin}${window.location.pathname}?game=${gameId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // Clipboard may be unavailable in non-HTTPS contexts
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="card">
+        <p className="muted">Loading live game…</p>
+      </div>
+    );
+  }
+
+  if (!game || !board) {
+    return (
+      <div className="card">
+        <p style={{ color: '#f87171' }}>{error ?? 'Could not load game.'}</p>
+        <button className="btn" onClick={onBack}>
+          ← Back to Lobby
+        </button>
+      </div>
+    );
+  }
+
+  const isMyTurn = Boolean(
+    mySeat &&
+      game.status === 'active' &&
+      game.turn === mySeat &&
+      board.live[mySeat] &&
+      !submitting
+  );
+
+  const elapsedActiveMs =
+    game.status === 'active' && game.ply > 0
+      ? Math.max(0, nowMs - new Date(game.last_move_at).getTime())
+      : 0;
+
+  return (
+    <div>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.85rem' }}>
+        <div className="row">
+          <button className="btn" onClick={onBack}>
+            ← Back to Lobby
+          </button>
+          <span className={`live-pill ${game.status === 'active' ? 'live' : ''}`}>
+            {game.status === 'active' ? '● LIVE' : `Finished (${game.termination ?? 'ended'})`}
+          </span>
+          <span className="muted">
+            {mySeat ? `Playing as ${COLOR_NAMES[mySeat]}` : 'Spectating'} •{' '}
+            {Math.round(game.initial_time_ms / 60000)}+{Math.round(game.increment_ms / 1000)} •{' '}
+            {game.rated ? 'Rated' : 'Casual'}
+          </span>
+        </div>
+
+        <button className="btn" onClick={handleCopyShareLink}>
+          {copiedLink ? 'Link Copied!' : 'Share Spectate Link'}
+        </button>
+      </div>
+
+      {error && (
+        <div className="banner" style={{ borderColor: '#b91c1c', color: '#fca5a5' }}>
+          {error}
+        </div>
+      )}
+
+      <div className="arena-grid">
+        <Board
+          board={board}
+          interactive={Boolean(mySeat && game.status === 'active' && !submitting)}
+          allowedColor={mySeat}
+          lastMove={lastMove}
+          onMove={handleSubmitMove}
+        />
+
+        <div>
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+              <h2 style={{ margin: 0 }}>
+                {game.status === 'active'
+                  ? isMyTurn
+                    ? `Your Turn (${COLOR_NAMES[game.turn]})`
+                    : `Turn: ${COLOR_NAMES[game.turn]}`
+                  : `Game Over — ${game.termination ?? 'finished'}`}
+              </h2>
+
+              {mySeat && game.status === 'active' && board.live[mySeat] && (
+                <button
+                  className="btn danger"
+                  disabled={!isMyTurn}
+                  title={isMyTurn ? 'Resign your seat' : 'You can resign on your turn'}
+                  onClick={() => handleSubmitMove('resign')}
+                >
+                  Resign
+                </button>
+              )}
+            </div>
+
+            <div className="players-grid">
+              {COLORS.map((c) => {
+                const pid = seatPlayerId(game, c);
+                const prof = profiles[pid];
+                const isTurn = game.status === 'active' && game.turn === c;
+                const isAlive = board.live[c];
+                const isWinner = Boolean(game.winners?.includes(c));
+                const baseClock = seatClockMs(game, c);
+                const liveClock = isTurn ? Math.max(0, baseClock - elapsedActiveMs) : baseClock;
+
+                return (
+                  <div
+                    key={c}
+                    className={[
+                      'player-pill',
+                      c,
+                      isTurn ? 'active-turn' : '',
+                      !isAlive ? 'eliminated' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div className="row" style={{ gap: '0.3rem' }}>
+                        <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {prof?.username ?? COLOR_NAMES[c]}
+                        </strong>
+                        {prof?.is_bot && <span className="badge">BOT</span>}
+                      </div>
+                      <div className="muted">
+                        {COLOR_NAMES[c]} • {prof ? prof.rating : '—'}
+                        {mySeat === c ? ' • You' : ''}
+                        {!isAlive ? ' • Out' : ''}
+                        {isWinner ? ' • Winner' : ''}
+                      </div>
+                    </div>
+
+                    <div style={{ textAlign: 'right' }}>
+                      <div className="score-big">{board.points[c]}</div>
+                      <div className={`clock ${isTurn ? 'ticking' : ''} ${liveClock < 15_000 ? 'low' : ''}`}>
+                        {formatClock(liveClock)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="card">
+            <h3>Live Move Log ({moves.length} plies)</h3>
+            <div className="move-log">
+              {moves.length === 0 ? (
+                <span className="muted">Waiting for Red's opening move…</span>
+              ) : (
+                moves.map((m) => {
+                  const capTag = m.capture_points > 0 ? ` (+${m.capture_points})` : '';
+                  const chkTag = m.check_bonus > 0 ? ` (+${m.check_bonus}chk)` : '';
+                  return (
+                    <span key={m.ply} className="move-chip">
+                      {m.ply}. {m.seat.toUpperCase()}:{m.uci}
+                      {capTag}
+                      {chkTag}
+                    </span>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

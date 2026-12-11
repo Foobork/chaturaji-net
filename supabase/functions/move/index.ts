@@ -1,0 +1,222 @@
+import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts';
+import { authenticateRequest, createServiceClient } from '../_shared/auth.ts';
+import { COLORS, ChaturajiBoard, Color, STARTING_FEN } from '../_shared/rules/index.ts';
+
+function seatPlayerId(game: Record<string, unknown>, seat: Color): string {
+  switch (seat) {
+    case 'r': return String(game.red_id);
+    case 'b': return String(game.blue_id);
+    case 'y': return String(game.yellow_id);
+    case 'g': return String(game.green_id);
+  }
+}
+
+function clockColumn(seat: Color): string {
+  switch (seat) {
+    case 'r': return 'clock_r_ms';
+    case 'b': return 'clock_b_ms';
+    case 'y': return 'clock_y_ms';
+    case 'g': return 'clock_g_ms';
+  }
+}
+
+/**
+ * 4-player pairwise Elo update based on final Chaturaji scores.
+ */
+async function updateRatingsForGame(
+  admin: ReturnType<typeof createServiceClient>,
+  playerIds: Record<Color, string>,
+  points: Record<Color, number>,
+  winners: Color[],
+  rated: boolean
+) {
+  const uniqueIds = Array.from(new Set(Object.values(playerIds)));
+  const { data: profiles } = await admin
+    .from('profiles')
+    .select('id, rating, games_played, wins')
+    .in('id', uniqueIds);
+
+  if (!profiles || profiles.length === 0) return;
+
+  const byId = new Map(profiles.map((p) => [p.id as string, p]));
+  const deltas: Record<Color, number> = { r: 0, b: 0, y: 0, g: 0 };
+
+  if (rated) {
+    const K = 16; // Per-opponent K (3 opponents -> effective K=48 max swing)
+    for (const a of COLORS) {
+      const pA = byId.get(playerIds[a]);
+      if (!pA) continue;
+      let delta = 0;
+      for (const b of COLORS) {
+        if (a === b) continue;
+        const pB = byId.get(playerIds[b]);
+        if (!pB) continue;
+        const expected = 1 / (1 + Math.pow(10, (pB.rating - pA.rating) / 400));
+        const actual = points[a] > points[b] ? 1 : points[a] === points[b] ? 0.5 : 0;
+        delta += K * (actual - expected);
+      }
+      deltas[a] = Math.round(delta);
+    }
+  }
+
+  for (const c of COLORS) {
+    const id = playerIds[c];
+    const p = byId.get(id);
+    if (!p) continue;
+    const nextRating = rated ? Math.max(100, (p.rating as number) + deltas[c]) : p.rating;
+    const won = winners.includes(c) ? 1 : 0;
+    await admin
+      .from('profiles')
+      .update({
+        rating: nextRating,
+        games_played: (p.games_played as number) + 1,
+        wins: (p.wins as number) + won,
+      })
+      .eq('id', id);
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+  if (req.method !== 'POST') {
+    return errorResponse('Use POST with { game_id, uci }', 405);
+  }
+
+  try {
+    const admin = createServiceClient();
+    const auth = await authenticateRequest(req, admin);
+    if (!auth) return errorResponse('Unauthorized', 401);
+
+    const body = await req.json().catch(() => ({}));
+    const gameId = String(body.game_id ?? '').trim();
+    const rawUci = String(body.uci ?? '').trim().toLowerCase();
+
+    if (!gameId || !rawUci) {
+      return errorResponse('game_id and uci are required');
+    }
+
+    const { data: game, error: gameErr } = await admin
+      .from('games')
+      .select('*')
+      .eq('id', gameId)
+      .maybeSingle();
+
+    if (gameErr || !game) return errorResponse('Game not found', 404);
+    if (game.status !== 'active') return errorResponse('Game is already finished', 409);
+
+    const turn = game.turn as Color;
+    const expectedPlayerId = seatPlayerId(game, turn);
+    if (expectedPlayerId !== auth.userId) {
+      return errorResponse(`It is currently ${turn}'s turn`, 403);
+    }
+
+    // Reconstruct full board state + repetition history from game_moves
+    const { data: priorMoves, error: movesErr } = await admin
+      .from('game_moves')
+      .select('uci')
+      .eq('game_id', gameId)
+      .order('ply', { ascending: true });
+
+    if (movesErr) return errorResponse(movesErr.message, 500);
+
+    const board = new ChaturajiBoard(STARTING_FEN);
+    for (const m of priorMoves ?? []) {
+      board.makeUciMove(m.uci as string);
+    }
+
+    // Server-side clock deduction
+    const now = Date.now();
+    const lastMoveMs = new Date(game.last_move_at as string).getTime();
+    const elapsedMs = game.ply === 0 ? 0 : Math.max(0, now - lastMoveMs);
+    const currentClock = Number(game[clockColumn(turn)]);
+    const remainingBeforeInc = currentClock - elapsedMs;
+
+    let effectiveUci = rawUci;
+    let clockAfterMs = Math.max(0, remainingBeforeInc);
+    let timedOut = false;
+
+    if (remainingBeforeInc <= 0 && rawUci !== 'resign') {
+      // Flagged on time -> auto-resign seat
+      effectiveUci = 'resign';
+      clockAfterMs = 0;
+      timedOut = true;
+    } else if (rawUci !== 'resign') {
+      clockAfterMs = remainingBeforeInc + Number(game.increment_ms);
+    }
+
+    let result;
+    try {
+      result = board.makeUciMove(effectiveUci);
+    } catch (moveErr) {
+      return errorResponse(moveErr instanceof Error ? moveErr.message : 'Illegal move', 422);
+    }
+
+    const nextPly = Number(game.ply) + 1;
+    const { error: insertMoveErr } = await admin.from('game_moves').insert({
+      game_id: gameId,
+      ply: nextPly,
+      seat: turn,
+      uci: result.uci,
+      fen_after: result.fenAfter,
+      capture_points: result.capturePoints,
+      check_bonus: result.checkBonus,
+      clock_after_ms: clockAfterMs,
+    });
+
+    if (insertMoveErr) {
+      return errorResponse(`Move conflict: ${insertMoveErr.message}`, 409);
+    }
+
+    const winners = result.gameOver ? board.getWinners() : null;
+    const updatePayload: Record<string, unknown> = {
+      fen: result.fenAfter,
+      turn: board.turn,
+      ply: nextPly,
+      half_move_clock: board.halfMoveClock,
+      points_r: board.points.r,
+      points_b: board.points.b,
+      points_y: board.points.y,
+      points_g: board.points.g,
+      [clockColumn(turn)]: clockAfterMs,
+      last_move_at: new Date(now).toISOString(),
+      status: result.gameOver ? 'finished' : 'active',
+      termination: result.termination,
+      winners,
+      ...(result.gameOver ? { finished_at: new Date(now).toISOString() } : {}),
+    };
+
+    const { data: updatedGame, error: updateErr } = await admin
+      .from('games')
+      .update(updatePayload)
+      .eq('id', gameId)
+      .select('*')
+      .single();
+
+    if (updateErr) return errorResponse(updateErr.message, 500);
+
+    if (result.gameOver && winners) {
+      await updateRatingsForGame(
+        admin,
+        {
+          r: String(game.red_id),
+          b: String(game.blue_id),
+          y: String(game.yellow_id),
+          g: String(game.green_id),
+        },
+        board.points,
+        winners,
+        Boolean(game.rated)
+      );
+    }
+
+    return jsonResponse({
+      move: result,
+      timed_out: timedOut,
+      game: updatedGame,
+    });
+  } catch (err) {
+    return errorResponse(err instanceof Error ? err.message : 'Internal error', 500);
+  }
+});

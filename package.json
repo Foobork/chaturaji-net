@@ -1,0 +1,19 @@
+{
+  "name": "chaturaji-net",
+  "version": "0.1.0",
+  "private": true,
+  "description": "chaturaji.net — Open 4-player Chaturaji arena for humans and bots",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@chaturaji/web",
+    "build": "npm run build --workspace=@chaturaji/rules && npm run build --workspace=@chaturaji/web",
+    "test": "npm run test --workspace=@chaturaji/rules",
+    "sync:rules": "node scripts/sync-edge-rules.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

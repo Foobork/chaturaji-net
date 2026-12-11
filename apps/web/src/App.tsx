@@ -1,0 +1,686 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  COLORS,
+  COLOR_NAMES,
+  ChaturajiBoard,
+  Color,
+  STARTING_FEN,
+} from '@chaturaji/rules';
+import { Board } from './components/Board';
+import { BotGuide } from './components/BotGuide';
+import { GameRow, LiveGame } from './components/LiveGame';
+import { callEdgeFunction, isSupabaseConfigured, supabase } from './lib/supabase';
+import { useFlutterajiWasm } from './lib/useFlutterajiWasm';
+
+type Tab = 'sandbox' | 'lobby' | 'leaderboard' | 'bots';
+
+interface RoomRow {
+  id: string;
+  name: string;
+  pool: string;
+  status: string;
+  initial_time_ms: number;
+  increment_ms: number;
+  rated: boolean;
+  game_id: string | null;
+  room_seats?: Array<{ seat: Color; player_id: string }>;
+}
+
+interface LeaderboardRow {
+  id: string;
+  username: string;
+  is_bot: boolean;
+  engine_name: string | null;
+  rating: number;
+  games_played: number;
+  wins: number;
+  global_rank: number;
+}
+
+function getInitialGameIdFromUrl(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('game');
+}
+
+export const App: React.FC = () => {
+  const initialGameId = useMemo(() => getInitialGameIdFromUrl(), []);
+  const [tab, setTab] = useState<Tab>(initialGameId ? 'lobby' : 'sandbox');
+  const [activeGameId, setActiveGameId] = useState<string | null>(initialGameId);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<string>('');
+
+  // Local Sandbox / Play vs WASM Bot board state
+  const [sandboxBoard, setSandboxBoard] = useState<ChaturajiBoard>(() => new ChaturajiBoard(STARTING_FEN));
+  const [sandboxLog, setSandboxLog] = useState<string[]>([]);
+  const [sandboxLastMove, setSandboxLastMove] = useState<{ from: number; to: number } | null>(null);
+  const [seatControl, setSeatControl] = useState<Record<Color, 'human' | 'bot'>>({
+    r: 'human',
+    b: 'human',
+    y: 'human',
+    g: 'human',
+  });
+  const [botSims, setBotSims] = useState<number>(1000);
+  const [botThinking, setBotThinking] = useState(false);
+  const [lastBotInfo, setLastBotInfo] = useState<string | null>(null);
+
+  const anyBotSeat = useMemo(
+    () => COLORS.some((c) => seatControl[c] === 'bot'),
+    [seatControl]
+  );
+  const wasmEngine = useFlutterajiWasm(anyBotSeat);
+
+  // Supabase Lobby, Live Games & Leaderboard state
+  const [rooms, setRooms] = useState<RoomRow[]>([]);
+  const [liveGames, setLiveGames] = useState<GameRow[]>([]);
+  const [leaders, setLeaders] = useState<LeaderboardRow[]>([]);
+  const [newRoomName, setNewRoomName] = useState('Open 4P Table');
+  const [newRoomPool, setNewRoomPool] = useState<'mixed' | 'human' | 'bot'>('mixed');
+  const [lobbyMsg, setLobbyMsg] = useState<string | null>(null);
+
+  const openGame = (gameId: string) => {
+    setActiveGameId(gameId);
+    setTab('lobby');
+    const url = new URL(window.location.href);
+    url.searchParams.set('game', gameId);
+    window.history.replaceState({}, '', url.toString());
+  };
+
+  const closeGame = () => {
+    setActiveGameId(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('game');
+    window.history.replaceState({}, '', url.toString());
+  };
+
+  const switchTab = (next: Tab) => {
+    if (activeGameId) closeGame();
+    setTab(next);
+  };
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => {
+      setUserId(data.session?.user.id ?? null);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user.id ?? null);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client || tab !== 'lobby' || activeGameId) return;
+
+    const fetchLobby = async () => {
+      const [{ data: roomData }, { data: gameData }] = await Promise.all([
+        client
+          .from('rooms')
+          .select('id, name, pool, status, initial_time_ms, increment_ms, rated, game_id, room_seats(seat, player_id)')
+          .in('status', ['open', 'in_game'])
+          .order('created_at', { ascending: false })
+          .limit(20),
+        client
+          .from('games')
+          .select('*')
+          .in('status', ['active', 'finished'])
+          .order('created_at', { ascending: false })
+          .limit(20),
+      ]);
+
+      if (roomData) {
+        const list = roomData as RoomRow[];
+        setRooms(list);
+        // If user is seated in a room that just started, auto-open the game
+        if (userId) {
+          const startedMyRoom = list.find(
+            (r) =>
+              r.status === 'in_game' &&
+              r.game_id &&
+              r.room_seats?.some((s) => s.player_id === userId)
+          );
+          if (startedMyRoom?.game_id) {
+            openGame(startedMyRoom.game_id);
+          }
+        }
+      }
+      if (gameData) setLiveGames(gameData as GameRow[]);
+    };
+
+    fetchLobby();
+
+    const channel = client
+      .channel('lobby-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, fetchLobby)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_seats' }, fetchLobby)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'games' }, fetchLobby)
+      .subscribe();
+
+    return () => {
+      client.removeChannel(channel);
+    };
+  }, [tab, activeGameId, userId]);
+
+  useEffect(() => {
+    if (!supabase || tab !== 'leaderboard') return;
+    supabase
+      .from('leaderboard')
+      .select('*')
+      .limit(50)
+      .then(({ data }) => {
+        if (data) setLeaders(data as LeaderboardRow[]);
+      });
+  }, [tab]);
+
+  const signInGuest = async () => {
+    if (!supabase) return;
+    setAuthStatus('Signing in…');
+    const { error } = await supabase.auth.signInAnonymously();
+    setAuthStatus(error ? error.message : '');
+  };
+
+  const signOut = async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+  };
+
+  const handleSandboxMove = (uci: string) => {
+    const next = sandboxBoard.clone();
+    const res = next.makeUciMove(uci);
+    setSandboxBoard(next);
+    setSandboxLastMove(res.move.resign ? null : { from: res.move.from, to: res.move.to });
+    const bonusTag = res.checkBonus > 0 ? ` (+${res.checkBonus}chk)` : '';
+    const capTag = res.capturePoints > 0 ? ` (+${res.capturePoints})` : '';
+    setSandboxLog((prev) => [...prev, `${res.mover.toUpperCase()}:${res.uci}${capTag}${bonusTag}`]);
+  };
+
+  const resetSandbox = () => {
+    setSandboxBoard(new ChaturajiBoard(STARTING_FEN));
+    setSandboxLog([]);
+    setSandboxLastMove(null);
+    setLastBotInfo(null);
+  };
+
+  // Trigger WASM Flutteraji bot whenever it is a bot seat's turn in Sandbox/Play
+  useEffect(() => {
+    if (tab !== 'sandbox' || activeGameId) return;
+    if (sandboxBoard.gameOver) return;
+    if (seatControl[sandboxBoard.turn] !== 'bot') return;
+    if (wasmEngine.status !== 'ready') return;
+
+    let cancelled = false;
+    setBotThinking(true);
+    const fen = sandboxBoard.toFen();
+    const turnColor = sandboxBoard.turn;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await wasmEngine.search(fen, botSims);
+        if (cancelled) return;
+        const evalStr = res.evals.map((q) => q.toFixed(2)).join('/');
+        setLastBotInfo(
+          `${COLOR_NAMES[turnColor]} played ${res.uci} (${botSims} sims in ${res.ms}ms, Q=${evalStr})`
+        );
+        handleSandboxMove(res.uci);
+      } catch (err) {
+        if (!cancelled) {
+          setLastBotInfo(err instanceof Error ? err.message : 'WASM search error');
+        }
+      } finally {
+        if (!cancelled) setBotThinking(false);
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      setBotThinking(false);
+    };
+  }, [tab, activeGameId, sandboxBoard, seatControl, wasmEngine.status, wasmEngine.search, botSims]);
+
+  const handleCreateRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLobbyMsg(null);
+    try {
+      const res = await callEdgeFunction<{ room: RoomRow }>('lobby', {
+        action: 'create',
+        name: newRoomName,
+        pool: newRoomPool,
+        initial_time_ms: 180000,
+        increment_ms: 2000,
+      });
+      setLobbyMsg(`Created room "${res.room.name}" — waiting for 3 more players.`);
+    } catch (err) {
+      setLobbyMsg(err instanceof Error ? err.message : 'Failed to create room');
+    }
+  };
+
+  const handleJoinRoom = async (roomId: string) => {
+    setLobbyMsg(null);
+    try {
+      const res = await callEdgeFunction<{ seat: Color; game: { id: string } | null }>('lobby', {
+        action: 'join',
+        room_id: roomId,
+      });
+      if (res.game?.id) {
+        openGame(res.game.id);
+      } else {
+        setLobbyMsg(`Seated as ${COLOR_NAMES[res.seat]}. Waiting for remaining seats…`);
+      }
+    } catch (err) {
+      setLobbyMsg(err instanceof Error ? err.message : 'Failed to join room');
+    }
+  };
+
+  const winners = useMemo(() => sandboxBoard.getWinners(), [sandboxBoard]);
+
+  return (
+    <>
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-dots" aria-hidden="true">
+            <span style={{ background: 'var(--red)' }} />
+            <span style={{ background: 'var(--blue)' }} />
+            <span style={{ background: 'var(--yellow)' }} />
+            <span style={{ background: 'var(--green)' }} />
+          </div>
+          <span>chaturaji.net</span>
+        </div>
+
+        <nav className="nav">
+          <button
+            className={tab === 'sandbox' && !activeGameId ? 'active' : ''}
+            onClick={() => switchTab('sandbox')}
+          >
+            Sandbox Board
+          </button>
+          <button
+            className={tab === 'lobby' ? 'active' : ''}
+            onClick={() => switchTab('lobby')}
+          >
+            Live Lobby
+          </button>
+          <button
+            className={tab === 'leaderboard' && !activeGameId ? 'active' : ''}
+            onClick={() => switchTab('leaderboard')}
+          >
+            Leaderboard
+          </button>
+          <button
+            className={tab === 'bots' && !activeGameId ? 'active' : ''}
+            onClick={() => switchTab('bots')}
+          >
+            Bot API
+          </button>
+        </nav>
+
+        <div className="row">
+          {isSupabaseConfigured ? (
+            userId ? (
+              <>
+                <span className="muted">ID: {userId.slice(0, 8)}</span>
+                <button className="btn" onClick={signOut}>
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <button className="btn primary" onClick={signInGuest}>
+                Play as Guest
+              </button>
+            )
+          ) : (
+            <span className="muted">Local Sandbox Mode</span>
+          )}
+          {authStatus && <span className="muted">{authStatus}</span>}
+        </div>
+      </header>
+
+      <main className="container">
+        {!isSupabaseConfigured && (
+          <div className="banner">
+            Running in <strong>Local Sandbox Mode</strong> — the 4-player Chaturaji board and rules
+            referee work locally right now. To enable online rooms, leaderboards, and Bot API tokens,
+            copy <code>apps/web/.env.example</code> to <code>apps/web/.env.local</code> with your
+            Supabase project URL &amp; anon key.
+          </div>
+        )}
+
+        {activeGameId ? (
+          <LiveGame
+            gameId={activeGameId}
+            currentUserId={userId}
+            onBack={closeGame}
+          />
+        ) : (
+          <>
+            {tab === 'sandbox' && (
+              <div className="arena-grid">
+                <Board
+                  board={sandboxBoard}
+                  interactive={seatControl[sandboxBoard.turn] === 'human'}
+                  lastMove={sandboxLastMove}
+                  onMove={handleSandboxMove}
+                />
+
+                <div>
+                  <div className="card">
+                    <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                      <h2 style={{ margin: 0 }}>
+                        {sandboxBoard.gameOver
+                          ? `Game Over — ${sandboxBoard.termination}`
+                          : botThinking
+                            ? `${COLOR_NAMES[sandboxBoard.turn]} (Bot) thinking…`
+                            : `Turn: ${COLOR_NAMES[sandboxBoard.turn]}`}
+                      </h2>
+                      <div className="row">
+                        {!sandboxBoard.gameOver && seatControl[sandboxBoard.turn] === 'human' && (
+                          <button
+                            className="btn danger"
+                            onClick={() => handleSandboxMove('resign')}
+                          >
+                            Resign {COLOR_NAMES[sandboxBoard.turn]}
+                          </button>
+                        )}
+                        <button className="btn" onClick={resetSandbox}>
+                          Reset
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="players-grid">
+                      {COLORS.map((c) => (
+                        <div
+                          key={c}
+                          className={[
+                            'player-pill',
+                            c,
+                            !sandboxBoard.gameOver && sandboxBoard.turn === c ? 'active-turn' : '',
+                            !sandboxBoard.live[c] ? 'eliminated' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                        >
+                          <div>
+                            <div className="row" style={{ gap: '0.35rem' }}>
+                              <strong>{COLOR_NAMES[c]}</strong>
+                              <button
+                                className="btn"
+                                style={{ padding: '0.1rem 0.4rem', fontSize: '0.72rem' }}
+                                onClick={() =>
+                                  setSeatControl((prev) => ({
+                                    ...prev,
+                                    [c]: prev[c] === 'human' ? 'bot' : 'human',
+                                  }))
+                                }
+                              >
+                                {seatControl[c] === 'bot' ? '🤖 Bot' : 'Human'}
+                              </button>
+                            </div>
+                            <div className="muted">
+                              {sandboxBoard.live[c] ? 'Active' : 'Eliminated'}
+                              {sandboxBoard.gameOver && winners.includes(c) ? ' • Winner' : ''}
+                            </div>
+                          </div>
+                          <div className="score-big">{sandboxBoard.points[c]}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="row" style={{ marginTop: '0.8rem', justifyContent: 'space-between' }}>
+                      <div className="row">
+                        <button
+                          className="btn"
+                          onClick={() => setSeatControl({ r: 'human', b: 'bot', y: 'bot', g: 'bot' })}
+                        >
+                          Play vs 3 Bots
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() => setSeatControl({ r: 'bot', b: 'bot', y: 'bot', g: 'bot' })}
+                        >
+                          4-Bot Battle
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() => setSeatControl({ r: 'human', b: 'human', y: 'human', g: 'human' })}
+                        >
+                          4 Humans
+                        </button>
+                      </div>
+                      <select
+                        value={botSims}
+                        onChange={(e) => setBotSims(Number(e.target.value))}
+                        title="Flutteraji MCTS simulations per move"
+                      >
+                        <option value={400}>Fast (400 sims)</option>
+                        <option value={1000}>Strong (1000 sims)</option>
+                        <option value={2500}>Max (2500 sims)</option>
+                      </select>
+                    </div>
+
+                    {anyBotSeat && (
+                      <div className="muted" style={{ marginTop: '0.55rem' }}>
+                        WASM Engine:{' '}
+                        <strong>
+                          {wasmEngine.status === 'loading'
+                            ? 'Loading Flutteraji WASM + Gen 16 NNUE…'
+                            : wasmEngine.status === 'ready'
+                              ? wasmEngine.nnueLoaded
+                                ? 'Flutteraji Gen 16 NNUE Ready'
+                                : 'Flutteraji Ready (hand-crafted eval)'
+                              : wasmEngine.status === 'error'
+                                ? `Error: ${wasmEngine.error}`
+                                : 'Idle'}
+                        </strong>
+                        {lastBotInfo && <div>{lastBotInfo}</div>}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="card">
+                    <h3>Move Log ({sandboxLog.length} plies)</h3>
+                    <div className="move-log">
+                      {sandboxLog.length === 0 ? (
+                        <span className="muted">Drag or click any piece of the active player to move.</span>
+                      ) : (
+                        sandboxLog.map((entry, idx) => (
+                          <span key={idx} className="move-chip">
+                            {idx + 1}. {entry}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === 'lobby' && (
+              <div>
+                <div className="card">
+                  <h2>Create a 4-Player Table</h2>
+                  <form onSubmit={handleCreateRoom} className="row">
+                    <input
+                      value={newRoomName}
+                      onChange={(e) => setNewRoomName(e.target.value)}
+                      placeholder="Table name"
+                      required
+                    />
+                    <select
+                      value={newRoomPool}
+                      onChange={(e) => setNewRoomPool(e.target.value as 'mixed' | 'human' | 'bot')}
+                    >
+                      <option value="mixed">Mixed (Humans + Bots)</option>
+                      <option value="human">Humans Only</option>
+                      <option value="bot">Bots Only</option>
+                    </select>
+                    <button
+                      className="btn primary"
+                      type="submit"
+                      disabled={!isSupabaseConfigured || !userId}
+                    >
+                      Create Table
+                    </button>
+                  </form>
+                  {lobbyMsg && <p className="muted" style={{ marginTop: '0.6rem' }}>{lobbyMsg}</p>}
+                </div>
+
+                <div className="card">
+                  <h3>Open Tables</h3>
+                  {rooms.filter((r) => r.status === 'open').length === 0 ? (
+                    <p className="muted">
+                      {isSupabaseConfigured
+                        ? 'No open tables yet. Create one above or connect a bot!'
+                        : 'Connect Supabase to browse and join live 4-player tables.'}
+                    </p>
+                  ) : (
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Table</th>
+                          <th>Pool</th>
+                          <th>Seats</th>
+                          <th>Time</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rooms
+                          .filter((r) => r.status === 'open')
+                          .map((r) => {
+                            const alreadyIn = Boolean(
+                              userId && r.room_seats?.some((s) => s.player_id === userId)
+                            );
+                            return (
+                              <tr key={r.id}>
+                                <td>{r.name}</td>
+                                <td>{r.pool}</td>
+                                <td>{r.room_seats?.length ?? 0} / 4</td>
+                                <td>
+                                  {Math.round(r.initial_time_ms / 60000)}+
+                                  {Math.round(r.increment_ms / 1000)}
+                                </td>
+                                <td>
+                                  <button
+                                    className="btn primary"
+                                    disabled={!userId || alreadyIn}
+                                    onClick={() => handleJoinRoom(r.id)}
+                                  >
+                                    {alreadyIn ? 'Seated' : 'Join'}
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                <div className="card">
+                  <h3>Live &amp; Recent Games</h3>
+                  {liveGames.length === 0 ? (
+                    <p className="muted">
+                      No games started yet. Fill all 4 seats in a table to start a live match!
+                    </p>
+                  ) : (
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Status</th>
+                          <th>Pool</th>
+                          <th>Plies</th>
+                          <th>Scores (R/B/Y/G)</th>
+                          <th>Time</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {liveGames.map((g) => {
+                          const isSeated =
+                            userId &&
+                            (g.red_id === userId ||
+                              g.blue_id === userId ||
+                              g.yellow_id === userId ||
+                              g.green_id === userId);
+                          return (
+                            <tr key={g.id}>
+                              <td>
+                                <span className={`live-pill ${g.status === 'active' ? 'live' : ''}`}>
+                                  {g.status === 'active' ? '● LIVE' : g.termination ?? 'Finished'}
+                                </span>
+                              </td>
+                              <td>{g.pool}</td>
+                              <td>{g.ply}</td>
+                              <td>
+                                {g.points_r}/{g.points_b}/{g.points_y}/{g.points_g}
+                              </td>
+                              <td>
+                                {Math.round(g.initial_time_ms / 60000)}+
+                                {Math.round(g.increment_ms / 1000)}
+                              </td>
+                              <td>
+                                <button
+                                  className={isSeated && g.status === 'active' ? 'btn primary' : 'btn'}
+                                  onClick={() => openGame(g.id)}
+                                >
+                                  {isSeated && g.status === 'active' ? 'Play' : 'Watch'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {tab === 'leaderboard' && (
+              <div className="card">
+                <h2>Global Leaderboard</h2>
+                {leaders.length === 0 ? (
+                  <p className="muted">
+                    {isSupabaseConfigured
+                      ? 'No rated players yet.'
+                      : 'Connect Supabase to view live human and bot ratings.'}
+                  </p>
+                ) : (
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Player</th>
+                        <th>Rating</th>
+                        <th>Games</th>
+                        <th>Wins</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {leaders.map((p) => (
+                        <tr key={p.id}>
+                          <td>{p.global_rank}</td>
+                          <td>
+                            {p.username}
+                            {p.is_bot && <span className="badge">BOT</span>}
+                            {p.engine_name && <span className="muted"> ({p.engine_name})</span>}
+                          </td>
+                          <td>{p.rating}</td>
+                          <td>{p.games_played}</td>
+                          <td>{p.wins}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+
+            {tab === 'bots' && <BotGuide signedIn={Boolean(userId)} />}
+          </>
+        )}
+      </main>
+    </>
+  );
+};

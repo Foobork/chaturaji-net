@@ -1,0 +1,35 @@
+project_id = "chaturaji-net"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["https://chaturaji.net"]
+enable_signup = true
+enable_anonymous_sign_ins = true
+
+[functions.health]
+verify_jwt = false
+
+[functions.lobby]
+verify_jwt = false
+
+[functions.move]
+verify_jwt = false
+
+[functions.bot-token]
+verify_jwt = false
