@@ -584,7 +584,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
                   </button>
                 )}
                 <button className="btn" onClick={rotateBoard} title="Rotate board 90°">
-                  ↻ Rotate ({COLOR_NAMES[orientation]})
+                  ↺ Rotate ({COLOR_NAMES[orientation]})
                 </button>
               </div>
             </div>

@@ -654,7 +654,7 @@ export const App: React.FC = () => {
                             </button>
                           )}
                           <button className="btn" onClick={rotateSandboxBoard} title="Rotate board 90°">
-                            ↻ Rotate ({COLOR_NAMES[sandboxOrientation]})
+                            ↺ Rotate ({COLOR_NAMES[sandboxOrientation]})
                           </button>
                           <button className="btn" onClick={resetSandbox}>
                             Reset
