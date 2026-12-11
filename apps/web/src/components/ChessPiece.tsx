@@ -77,15 +77,16 @@ export const ChessPiece: React.FC<ChessPieceProps> = ({
           strokeLinejoin="round"
         >
           {/* Mast */}
-          <path d="M22.5 7.5V29" fill="none" strokeWidth="1.9" />
+          <path d="M22.5 7.5V30" fill="none" strokeWidth="2" />
           {/* Mast pennant */}
-          <path d="M22.5 7.5 L28 9.2 L22.5 11 Z" />
-          {/* Main billowing sail (starboard) */}
-          <path d="M24 11 C31.5 14 35.5 20.5 34.5 27.5 H24 Z" />
-          {/* Fore sail / jib (port) */}
-          <path d="M21 13.5 C15 16.5 11.5 21.5 11 27.5 H21 Z" />
-          {/* Sail seam accents */}
-          <path d="M26.2 16 C29.5 18.5 31 22 30.8 25.5" fill="none" stroke={detail} strokeWidth="1.2" />
+          <path d="M22.5 7.5 L28 9.2 L22.5 10.8 Z" />
+          {/* Horizontal yardarm */}
+          <path d="M11 12.2 H34" fill="none" strokeWidth="1.9" />
+          {/* Broad square-rigged billowing sail */}
+          <path d="M12.5 12.2 H32.5 C34.4 17 34.4 22 32 27 H12 C13.8 22 13.8 17 12.5 12.2 Z" />
+          {/* Sail seam lines */}
+          <path d="M14 19.6 H32.8" fill="none" stroke={detail} strokeWidth="1.2" />
+          <path d="M22.8 13.2 C23.6 17.5 23.6 22 22.6 26" fill="none" stroke={detail} strokeWidth="1.2" />
           {/* Curved Chaturaji boat hull */}
           <path d="M7.5 30 H37.5 C36 36.2 30.5 39 22.5 39 C14.5 39 9 36.2 7.5 30 Z" />
           {/* Hull plank highlight */}
