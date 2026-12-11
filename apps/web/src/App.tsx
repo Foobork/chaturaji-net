@@ -507,14 +507,6 @@ export const App: React.FC = () => {
         </nav>
 
         <div className="row">
-          <label className="checkbox-row" style={{ fontSize: '0.84rem', marginRight: '0.4rem' }}>
-            <input
-              type="checkbox"
-              checked={piecesFaceCenter}
-              onChange={togglePiecesFaceCenter}
-            />
-            <span>Pieces face center</span>
-          </label>
           {isSupabaseConfigured ? (
             userId ? (
               <>
@@ -572,6 +564,7 @@ export const App: React.FC = () => {
             gameId={activeGameId}
             currentUserId={userId}
             piecesFaceCenter={piecesFaceCenter}
+            onTogglePiecesFaceCenter={togglePiecesFaceCenter}
             onBack={closeGame}
           />
         ) : (
@@ -690,15 +683,25 @@ export const App: React.FC = () => {
                             4 Humans
                           </button>
                         </div>
-                        <select
-                          value={botSims}
-                          onChange={(e) => setBotSims(Number(e.target.value))}
-                          title="Flutteraji MCTS simulations per move"
-                        >
-                          <option value={400}>Fast (400 sims)</option>
-                          <option value={1000}>Strong (1000 sims)</option>
-                          <option value={2500}>Max (2500 sims)</option>
-                        </select>
+                        <div className="row">
+                          <label className="checkbox-row" style={{ fontSize: '0.84rem' }}>
+                            <input
+                              type="checkbox"
+                              checked={piecesFaceCenter}
+                              onChange={togglePiecesFaceCenter}
+                            />
+                            <span>Pieces face center</span>
+                          </label>
+                          <select
+                            value={botSims}
+                            onChange={(e) => setBotSims(Number(e.target.value))}
+                            title="Flutteraji MCTS simulations per move"
+                          >
+                            <option value={400}>Fast (400 sims)</option>
+                            <option value={1000}>Strong (1000 sims)</option>
+                            <option value={2500}>Max (2500 sims)</option>
+                          </select>
+                        </div>
                       </div>
 
                       {anyBotSeat && (

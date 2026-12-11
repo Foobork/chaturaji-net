@@ -69,6 +69,7 @@ interface LiveGameProps {
   gameId: string;
   currentUserId: string | null;
   piecesFaceCenter?: boolean;
+  onTogglePiecesFaceCenter?: () => void;
   onBack: () => void;
 }
 
@@ -105,6 +106,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   gameId,
   currentUserId,
   piecesFaceCenter = false,
+  onTogglePiecesFaceCenter,
   onBack,
 }) => {
   const [game, setGame] = useState<GameRow | null>(null);
@@ -527,6 +529,16 @@ export const LiveGame: React.FC<LiveGameProps> = ({
                   {game.rated ? 'Rated' : 'Casual'}
                 </span>
               </div>
+              {onTogglePiecesFaceCenter && (
+                <label className="checkbox-row" style={{ fontSize: '0.82rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={piecesFaceCenter}
+                    onChange={onTogglePiecesFaceCenter}
+                  />
+                  <span>Pieces face center</span>
+                </label>
+              )}
             </div>
 
             <div className="row" style={{ justifyContent: 'space-between' }}>
