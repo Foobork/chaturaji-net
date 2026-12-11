@@ -461,13 +461,13 @@ export const App: React.FC = () => {
             className={tab === 'sandbox' && !activeGameId ? 'active' : ''}
             onClick={() => switchTab('sandbox')}
           >
-            Sandbox Board
+            Sandbox
           </button>
           <button
             className={tab === 'lobby' ? 'active' : ''}
             onClick={() => switchTab('lobby')}
           >
-            Live Lobby
+            Lobby
           </button>
           <button
             className={tab === 'leaderboard' && !activeGameId ? 'active' : ''}
