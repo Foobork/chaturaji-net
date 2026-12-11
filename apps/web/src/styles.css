@@ -140,6 +140,43 @@ a {
   min-width: 0;
 }
 
+.sandbox-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  height: calc(100vh - 102px);
+  min-height: 540px;
+}
+
+.sandbox-sidebar > .card {
+  margin-bottom: 0;
+  flex: 0 0 auto;
+}
+
+.sandbox-sidebar > .moves-card {
+  flex: 1 1 0;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sandbox-sidebar > .moves-card .move-table-wrap {
+  flex: 1 1 0;
+  max-height: none;
+}
+
+@media (max-width: 1020px) {
+  .sandbox-sidebar {
+    height: auto;
+    min-height: 0;
+  }
+
+  .sandbox-sidebar > .moves-card .move-table-wrap {
+    max-height: 260px;
+  }
+}
+
 .board-column {
   display: flex;
   flex-direction: column;

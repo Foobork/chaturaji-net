@@ -610,7 +610,7 @@ export const App: React.FC = () => {
                     <div className="player-bar">{bottomColors.map(renderSandboxCard)}</div>
                   </div>
 
-                  <div>
+                  <div className="sandbox-sidebar">
                     <div className="card">
                       <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
                         <div>
@@ -698,7 +698,7 @@ export const App: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="card" style={{ padding: '0.65rem' }}>
+                    <div className="card moves-card" style={{ padding: '0.65rem' }}>
                       <MoveList
                         moves={sandboxLog}
                         emptyMessage="Drag or click any piece of the active player to move."
