@@ -124,7 +124,7 @@ export const GlobalChat: React.FC<GlobalChatProps> = ({
 
   return (
     <div className="card chat-card">
-      <div className="chat-header">Global Chat</div>
+      <div className="chat-header">Chat</div>
       <div
         ref={scrollRef}
         className={`chat-messages ${compact ? 'compact' : ''}`}
