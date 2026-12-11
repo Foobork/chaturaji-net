@@ -925,7 +925,11 @@ export const App: React.FC = () => {
                                   className={isSeated && g.status === 'active' ? 'btn primary' : 'btn'}
                                   onClick={() => openGame(g.id)}
                                 >
-                                  {isSeated && g.status === 'active' ? 'Play' : 'Watch'}
+                                  {g.status !== 'active'
+                                    ? 'View'
+                                    : isSeated
+                                      ? 'Play'
+                                      : 'Watch Live'}
                                 </button>
                               </td>
                             </tr>
