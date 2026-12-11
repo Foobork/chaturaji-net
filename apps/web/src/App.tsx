@@ -9,6 +9,7 @@ import {
 import { AuthModal } from './components/AuthModal';
 import { Board } from './components/Board';
 import { BotGuide } from './components/BotGuide';
+import { GlobalChat } from './components/GlobalChat';
 import { GameRow, LiveGame } from './components/LiveGame';
 import { MoveEntry, MoveList } from './components/MoveList';
 import {
@@ -703,14 +704,21 @@ export const App: React.FC = () => {
                         emptyMessage="Drag or click any piece of the active player to move."
                       />
                     </div>
+
+                    <GlobalChat
+                      currentUserId={userId}
+                      onRequestSignIn={() => setShowAuthModal(true)}
+                      compact
+                    />
                   </div>
                 </div>
               );
             })()}
 
             {tab === 'lobby' && (
-              <div>
-                <div className="card">
+              <div className="lobby-grid">
+                <div>
+                  <div className="card">
                   <h2>Create a 4-Player Table</h2>
                   <form onSubmit={handleCreateRoom} className="row">
                     <input
@@ -887,6 +895,12 @@ export const App: React.FC = () => {
                     </table>
                   )}
                 </div>
+                </div>
+
+                <GlobalChat
+                  currentUserId={userId}
+                  onRequestSignIn={() => setShowAuthModal(true)}
+                />
               </div>
             )}
 
