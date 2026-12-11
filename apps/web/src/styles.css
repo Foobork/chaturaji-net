@@ -564,13 +564,12 @@ a {
   border-radius: 999px;
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-left-width: 3px;
 }
 
-.seat-chip.r { border-left-color: var(--red); }
-.seat-chip.b { border-left-color: var(--blue); }
-.seat-chip.y { border-left-color: var(--yellow); }
-.seat-chip.g { border-left-color: var(--green); }
+.seat-chip.r { color: #f87171; }
+.seat-chip.b { color: #60a5fa; }
+.seat-chip.y { color: #facc15; }
+.seat-chip.g { color: #4ade80; }
 
 .seat-chip.open {
   color: var(--muted);
