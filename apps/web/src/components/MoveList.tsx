@@ -12,6 +12,10 @@ export interface MoveEntry {
 interface MoveListProps {
   moves: MoveEntry[];
   emptyMessage?: string;
+  /** Currently viewed ply (0 = start position, undefined = latest move). */
+  selectedPly?: number;
+  /** When provided, move cells become clickable and replay controls are shown. */
+  onSelectPly?: (ply: number) => void;
 }
 
 interface MoveRow {
@@ -42,71 +46,128 @@ function groupIntoRounds(moves: MoveEntry[]): MoveRow[] {
 export const MoveList: React.FC<MoveListProps> = ({
   moves,
   emptyMessage = 'No moves yet.',
+  selectedPly,
+  onSelectPly,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const rows = useMemo(() => groupIntoRounds(moves), [moves]);
-  const latestPly = moves.length > 0 ? moves[moves.length - 1].ply : -1;
+  const totalPlies = moves.length;
+  const activePly = selectedPly ?? totalPlies;
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) {
+    if (el && (selectedPly === undefined || selectedPly >= totalPlies)) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [moves.length]);
+  }, [totalPlies, selectedPly]);
 
   if (moves.length === 0) {
     return <p className="muted" style={{ margin: 0 }}>{emptyMessage}</p>;
   }
 
   return (
-    <div ref={scrollRef} className="move-table-wrap">
-      <table className="move-table">
-        <thead>
-          <tr>
-            <th className="col-num">#</th>
-            {COLORS.map((c) => (
-              <th key={c} className={`col-seat ${c}`}>
-                {COLOR_NAMES[c]}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.round}>
-              <td className="col-num">{row.round}.</td>
-              {COLORS.map((c) => {
-                const entry = row.cells[c];
-                if (!entry) {
+    <div className="move-list-container">
+      {onSelectPly && (
+        <div className="replay-controls">
+          <button
+            type="button"
+            className="btn"
+            disabled={activePly <= 0}
+            onClick={() => onSelectPly(0)}
+            title="First move (Home)"
+          >
+            |&lt;
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={activePly <= 0}
+            onClick={() => onSelectPly(Math.max(0, activePly - 1))}
+            title="Previous move (←)"
+          >
+            ‹
+          </button>
+          <span className="muted replay-counter">
+            {activePly} / {totalPlies}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            disabled={activePly >= totalPlies}
+            onClick={() => onSelectPly(Math.min(totalPlies, activePly + 1))}
+            title="Next move (→)"
+          >
+            ›
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={activePly >= totalPlies}
+            onClick={() => onSelectPly(totalPlies)}
+            title="Latest move (End)"
+          >
+            &gt;|
+          </button>
+        </div>
+      )}
+
+      <div ref={scrollRef} className="move-table-wrap">
+        <table className="move-table">
+          <thead>
+            <tr>
+              <th className="col-num">#</th>
+              {COLORS.map((c) => (
+                <th key={c} className={`col-seat ${c}`}>
+                  {COLOR_NAMES[c]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.round}>
+                <td className="col-num">{row.round}.</td>
+                {COLORS.map((c) => {
+                  const entry = row.cells[c];
+                  if (!entry) {
+                    return (
+                      <td key={c} className="move-cell empty">
+                        —
+                      </td>
+                    );
+                  }
+                  const pts = (entry.capturePoints ?? 0) + (entry.checkBonus ?? 0);
+                  const isActive = entry.ply === activePly;
                   return (
-                    <td key={c} className="move-cell empty">
-                      —
+                    <td
+                      key={c}
+                      className={[
+                        'move-cell',
+                        onSelectPly ? 'clickable' : '',
+                        isActive ? 'latest' : '',
+                        entry.uci === 'resign' ? 'resign' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      onClick={onSelectPly ? () => onSelectPly(entry.ply) : undefined}
+                      title={
+                        entry.checkBonus
+                          ? `Capture +${entry.capturePoints ?? 0}, Check bonus +${entry.checkBonus}`
+                          : entry.capturePoints
+                            ? `Capture +${entry.capturePoints}`
+                            : undefined
+                      }
+                    >
+                      <span>{entry.uci}</span>
+                      {pts > 0 && <span className="move-pts">+{pts}</span>}
                     </td>
                   );
-                }
-                const pts = (entry.capturePoints ?? 0) + (entry.checkBonus ?? 0);
-                const isLatest = entry.ply === latestPly;
-                return (
-                  <td
-                    key={c}
-                    className={`move-cell ${isLatest ? 'latest' : ''} ${entry.uci === 'resign' ? 'resign' : ''}`}
-                    title={
-                      entry.checkBonus
-                        ? `Capture +${entry.capturePoints ?? 0}, Check bonus +${entry.checkBonus}`
-                        : entry.capturePoints
-                          ? `Capture +${entry.capturePoints}`
-                          : undefined
-                    }
-                  >
-                    <span>{entry.uci}</span>
-                    {pts > 0 && <span className="move-pts">+{pts}</span>}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };

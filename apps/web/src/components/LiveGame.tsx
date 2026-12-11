@@ -4,6 +4,7 @@ import {
   COLOR_NAMES,
   ChaturajiBoard,
   Color,
+  STARTING_FEN,
   uciToMove,
 } from '@chaturaji/rules';
 import { Board } from './Board';
@@ -122,6 +123,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [orientation, setOrientation] = useState<Color>('r');
   const [userRotated, setUserRotated] = useState(false);
+  const [viewPly, setViewPly] = useState<number | null>(null);
   const [botThinking, setBotThinking] = useState(false);
   const botTriggeredPlyRef = useRef<number>(-1);
   const timeoutClaimedPlyRef = useRef<number>(-1);
@@ -372,6 +374,80 @@ export const LiveGame: React.FC<LiveGameProps> = ({
     }
   }, [moves]);
 
+  // Reset replay cursor when switching games
+  useEffect(() => {
+    setViewPly(null);
+  }, [gameId]);
+
+  const totalPlies = moves.length;
+  const isViewingHistory = viewPly !== null && viewPly < totalPlies;
+  const effectivePly = isViewingHistory ? viewPly : totalPlies;
+
+  const handleSelectPly = (ply: number) => {
+    const clamped = Math.max(0, Math.min(totalPlies, ply));
+    setViewPly(clamped >= totalPlies ? null : clamped);
+  };
+
+  // Keyboard navigation: Left / Right / Home / End
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleSelectPly(effectivePly - 1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleSelectPly(effectivePly + 1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        handleSelectPly(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        handleSelectPly(totalPlies);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [effectivePly, totalPlies]);
+
+  const displayBoard = useMemo(() => {
+    if (!board) return null;
+    if (!isViewingHistory) return optimistic?.board ?? board;
+    if (effectivePly === 0) {
+      const start = new ChaturajiBoard(STARTING_FEN);
+      start.gameOver = true;
+      return start;
+    }
+    const moveRow = moves[effectivePly - 1];
+    if (!moveRow) return board;
+    const hist = new ChaturajiBoard(moveRow.fen_after);
+    hist.ply = moveRow.ply;
+    hist.gameOver = true;
+    return hist;
+  }, [board, optimistic, isViewingHistory, effectivePly, moves]);
+
+  const displayLastMove = useMemo(() => {
+    if (!isViewingHistory) return optimistic ? optimistic.lastMove : lastMove;
+    if (effectivePly === 0) return null;
+    const moveRow = moves[effectivePly - 1];
+    if (!moveRow || moveRow.uci === 'resign') return null;
+    try {
+      const m = uciToMove(moveRow.uci);
+      return m.resign ? null : { from: m.from, to: m.to };
+    } catch {
+      return null;
+    }
+  }, [isViewingHistory, optimistic, lastMove, effectivePly, moves]);
+
   const handleSubmitMove = async (uci: string) => {
     if (!game || !board || submitting || game.status !== 'active') return;
     setError(null);
@@ -415,7 +491,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
     );
   }
 
-  if (!game || !board) {
+  if (!game || !board || !displayBoard) {
     return (
       <div className="card">
         <p style={{ color: '#f87171' }}>{error ?? 'Could not load game.'}</p>
@@ -456,9 +532,9 @@ export const LiveGame: React.FC<LiveGameProps> = ({
           const renderLiveCard = (c: Color) => {
             const pid = seatPlayerId(game, c);
             const prof = profiles[pid];
-            const isTurn = game.status === 'active' && game.turn === c;
-            const isAlive = board.live[c];
-            const isWinner = Boolean(game.winners?.includes(c));
+            const isTurn = !isViewingHistory && game.status === 'active' && game.turn === c;
+            const isAlive = displayBoard.live[c];
+            const isWinner = !isViewingHistory && Boolean(game.winners?.includes(c));
             const baseClock = seatClockMs(game, c);
             const liveClock = isTurn ? Math.max(0, baseClock - elapsedActiveMs) : baseClock;
 
@@ -490,7 +566,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
                 </div>
 
                 <div style={{ textAlign: 'right' }}>
-                  <div className="score-big">{board.points[c]}</div>
+                  <div className="score-big">{displayBoard.points[c]}</div>
                   <div className={`clock ${isTurn ? 'ticking' : ''} ${liveClock < 15_000 ? 'low' : ''}`}>
                     {formatClock(liveClock)}
                   </div>
@@ -503,12 +579,14 @@ export const LiveGame: React.FC<LiveGameProps> = ({
             <div className="board-column">
               <div className="player-bar">{topColors.map(renderLiveCard)}</div>
               <Board
-                board={optimistic?.board ?? board}
-                interactive={Boolean(mySeat && game.status === 'active' && !submitting)}
+                board={displayBoard}
+                interactive={Boolean(
+                  !isViewingHistory && mySeat && game.status === 'active' && !submitting
+                )}
                 allowedColor={mySeat}
                 orientation={orientation}
                 piecesFaceCenter={piecesFaceCenter}
-                lastMove={optimistic ? optimistic.lastMove : lastMove}
+                lastMove={displayLastMove}
                 onMove={handleSubmitMove}
               />
               <div className="player-bar">{bottomColors.map(renderLiveCard)}</div>
@@ -599,6 +677,8 @@ export const LiveGame: React.FC<LiveGameProps> = ({
                 capturePoints: m.capture_points,
                 checkBonus: m.check_bonus,
               }))}
+              selectedPly={effectivePly}
+              onSelectPly={handleSelectPly}
               emptyMessage="Waiting for Red's opening move…"
             />
           </div>

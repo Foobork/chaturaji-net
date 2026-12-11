@@ -161,7 +161,42 @@ a {
   overflow: hidden;
 }
 
-.sandbox-sidebar > .moves-card .move-table-wrap {
+.sandbox-sidebar > .moves-card .move-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-height: 0;
+  flex: 1 1 0;
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.replay-controls .btn {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.replay-counter {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.move-cell.clickable {
+  cursor: pointer;
+}
+
+.move-cell.clickable:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.move-table-wrap {
   flex: 1 1 0;
   max-height: none;
 }
@@ -172,7 +207,42 @@ a {
     min-height: 0;
   }
 
-  .sandbox-sidebar > .moves-card .move-table-wrap {
+  .sandbox-sidebar > .moves-card .move-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-height: 0;
+  flex: 1 1 0;
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.replay-controls .btn {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.replay-counter {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.move-cell.clickable {
+  cursor: pointer;
+}
+
+.move-cell.clickable:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.move-table-wrap {
     max-height: 260px;
   }
 }
@@ -419,6 +489,41 @@ a {
 .muted {
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+.move-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-height: 0;
+  flex: 1 1 0;
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.replay-controls .btn {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.replay-counter {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.move-cell.clickable {
+  cursor: pointer;
+}
+
+.move-cell.clickable:hover {
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .move-table-wrap {
