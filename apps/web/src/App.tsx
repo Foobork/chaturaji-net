@@ -251,19 +251,22 @@ export const App: React.FC = () => {
 
       if (roomData) {
         const list = roomData as unknown as RoomRow[];
-        setRooms(list);
-        // If user is seated in a room that just started, auto-open the game
-        if (userId) {
+        // Only auto-open if the user was actively waiting in this room while it was 'open'
+        if (userId && seatedOpenRoomIdsRef.current.length > 0) {
+          const waitingIds = new Set(seatedOpenRoomIdsRef.current);
           const startedMyRoom = list.find(
             (r) =>
               r.status === 'in_game' &&
               r.game_id &&
+              waitingIds.has(r.id) &&
               r.room_seats?.some((s) => s.player_id === userId)
           );
           if (startedMyRoom?.game_id) {
+            seatedOpenRoomIdsRef.current = [];
             openGame(startedMyRoom.game_id);
           }
         }
+        setRooms(list);
       }
       if (gameData) setLiveGames(gameData as GameRow[]);
     };
