@@ -15,9 +15,24 @@ interface BoardProps {
   interactive?: boolean;
   /** Restrict moves to a specific seat color (undefined = allow any active turn, e.g. sandbox). */
   allowedColor?: Color | null;
+  /** Which color's army is oriented at the bottom (South) edge of the board. */
+  orientation?: Color;
   piecesFaceCenter?: boolean;
   lastMove?: { from: number; to: number } | null;
   onMove?: (uci: string) => void;
+}
+
+/**
+ * Maps visual grid cell (visRow 0..7 top-to-bottom, visCol 0..7 left-to-right)
+ * to board square index for any of the 4 seat orientations.
+ */
+function visToSq(visRow: number, visCol: number, orientation: Color): number {
+  switch (orientation) {
+    case 'r': return makeSq(visCol, 7 - visRow);
+    case 'b': return makeSq(7 - visRow, 7 - visCol);
+    case 'y': return makeSq(7 - visCol, visRow);
+    case 'g': return makeSq(visRow, visCol);
+  }
 }
 
 interface DragState {
@@ -37,6 +52,7 @@ export const Board: React.FC<BoardProps> = ({
   board,
   interactive = true,
   allowedColor,
+  orientation = 'r',
   piecesFaceCenter = false,
   lastMove = null,
   onMove,
@@ -83,11 +99,10 @@ export const Board: React.FC<BoardProps> = ({
     ) {
       return null;
     }
-    const file = Math.min(7, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 8)));
-    const rowFromTop = Math.min(7, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * 8)));
-    const rank = 7 - rowFromTop;
-    return makeSq(file, rank);
-  }, []);
+    const visCol = Math.min(7, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 8)));
+    const visRow = Math.min(7, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * 8)));
+    return visToSq(visRow, visCol, orientation);
+  }, [orientation]);
 
   useEffect(() => {
     if (!drag) return;
@@ -180,9 +195,11 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const cells: React.ReactNode[] = [];
-  for (let rank = 7; rank >= 0; rank--) {
-    for (let file = 0; file < 8; file++) {
-      const sq = makeSq(file, rank);
+  for (let visRow = 0; visRow < 8; visRow++) {
+    for (let visCol = 0; visCol < 8; visCol++) {
+      const sq = visToSq(visRow, visCol, orientation);
+      const file = sq & 7;
+      const rank = sq >> 3;
       const isLight = (file + rank) % 2 === 1;
       const piece = board.squares[sq];
       const isSelected = activeFromSq === sq;
@@ -219,12 +236,13 @@ export const Board: React.FC<BoardProps> = ({
                 type={piece.type}
                 dead={piece.dead}
                 faceCenter={piecesFaceCenter}
+                boardOrientation={orientation}
               />
             </div>
           )}
           {isLegalTarget && !piece && <span className="dot" />}
           {isLegalTarget && piece && <span className="ring" />}
-          {(rank === 0 || file === 7) && (
+          {(visRow === 7 || visCol === 7) && (
             <span className="coord">{sqToAlgebraic(sq)}</span>
           )}
         </div>
@@ -254,6 +272,7 @@ export const Board: React.FC<BoardProps> = ({
             color={drag.piece.color}
             type={drag.piece.type}
             faceCenter={piecesFaceCenter}
+            boardOrientation={orientation}
           />
         </div>
       )}

@@ -91,6 +91,11 @@ export const App: React.FC = () => {
   const [botSims, setBotSims] = useState<number>(1000);
   const [botThinking, setBotThinking] = useState(false);
   const [lastBotInfo, setLastBotInfo] = useState<string | null>(null);
+  const [sandboxOrientation, setSandboxOrientation] = useState<Color>('r');
+
+  const rotateSandboxBoard = () => {
+    setSandboxOrientation((prev) => COLORS[(COLORS.indexOf(prev) + 1) % 4]);
+  };
 
   const anyBotSeat = useMemo(
     () => COLORS.some((c) => seatControl[c] === 'bot'),
@@ -417,6 +422,7 @@ export const App: React.FC = () => {
                 <Board
                   board={sandboxBoard}
                   interactive={seatControl[sandboxBoard.turn] === 'human'}
+                  orientation={sandboxOrientation}
                   piecesFaceCenter={piecesFaceCenter}
                   lastMove={sandboxLastMove}
                   onMove={handleSandboxMove}
@@ -441,6 +447,9 @@ export const App: React.FC = () => {
                             Resign {COLOR_NAMES[sandboxBoard.turn]}
                           </button>
                         )}
+                        <button className="btn" onClick={rotateSandboxBoard} title="Rotate board 90°">
+                          ↻ Rotate ({COLOR_NAMES[sandboxOrientation]})
+                        </button>
                         <button className="btn" onClick={resetSandbox}>
                           Reset
                         </button>

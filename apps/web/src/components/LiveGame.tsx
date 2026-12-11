@@ -111,6 +111,8 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copiedLink, setCopiedLink] = useState(false);
+  const [orientation, setOrientation] = useState<Color>('r');
+  const [userRotated, setUserRotated] = useState(false);
 
   // Load initial game, moves, and player profiles + subscribe to Realtime updates
   useEffect(() => {
@@ -227,6 +229,18 @@ export const LiveGame: React.FC<LiveGameProps> = ({
     return null;
   }, [game, currentUserId]);
 
+  // Auto-orient board to the player's own seat unless they manually rotated
+  useEffect(() => {
+    if (mySeat && !userRotated) {
+      setOrientation(mySeat);
+    }
+  }, [mySeat, userRotated]);
+
+  const rotateBoard = () => {
+    setUserRotated(true);
+    setOrientation((prev) => COLORS[(COLORS.indexOf(prev) + 1) % 4]);
+  };
+
   const lastMove = useMemo(() => {
     if (moves.length === 0) return null;
     const latest = moves[moves.length - 1];
@@ -319,9 +333,14 @@ export const LiveGame: React.FC<LiveGameProps> = ({
           </span>
         </div>
 
-        <button className="btn" onClick={handleCopyShareLink}>
-          {copiedLink ? 'Link Copied!' : 'Share Spectate Link'}
-        </button>
+        <div className="row">
+          <button className="btn" onClick={rotateBoard} title="Rotate board 90°">
+            ↻ Rotate ({COLOR_NAMES[orientation]})
+          </button>
+          <button className="btn" onClick={handleCopyShareLink}>
+            {copiedLink ? 'Link Copied!' : 'Share Spectate Link'}
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -335,6 +354,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
           board={board}
           interactive={Boolean(mySeat && game.status === 'active' && !submitting)}
           allowedColor={mySeat}
+          orientation={orientation}
           piecesFaceCenter={piecesFaceCenter}
           lastMove={lastMove}
           onMove={handleSubmitMove}

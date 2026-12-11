@@ -6,13 +6,14 @@ interface ChessPieceProps {
   type: PieceType;
   dead?: boolean;
   faceCenter?: boolean;
+  boardOrientation?: Color;
 }
 
-const FACE_CENTER_DEG: Record<Color, number> = {
+const COLOR_ORDER: Record<Color, number> = {
   r: 0,
-  b: 90,
-  y: 180,
-  g: -90,
+  b: 1,
+  y: 2,
+  g: 3,
 };
 
 const PALETTE: Record<Color | 'dead', { fill: string; stroke: string; detail: string }> = {
@@ -32,9 +33,12 @@ export const ChessPiece: React.FC<ChessPieceProps> = ({
   type,
   dead = false,
   faceCenter = false,
+  boardOrientation = 'r',
 }) => {
   const { fill, stroke, detail } = dead ? PALETTE.dead : PALETTE[color];
-  const deg = faceCenter ? FACE_CENTER_DEG[color] : 0;
+  const deg = faceCenter
+    ? ((COLOR_ORDER[color] - COLOR_ORDER[boardOrientation] + 4) % 4) * 90
+    : 0;
 
   return (
     <svg
