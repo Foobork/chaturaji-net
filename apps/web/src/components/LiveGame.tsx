@@ -114,7 +114,6 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [copiedLink, setCopiedLink] = useState(false);
   const [orientation, setOrientation] = useState<Color>('r');
   const [userRotated, setUserRotated] = useState(false);
   const [botThinking, setBotThinking] = useState(false);
@@ -387,17 +386,6 @@ export const LiveGame: React.FC<LiveGameProps> = ({
     }
   };
 
-  const handleCopyShareLink = async () => {
-    const url = `${window.location.origin}${window.location.pathname}?game=${gameId}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 1800);
-    } catch {
-      // Clipboard may be unavailable in non-HTTPS contexts
-    }
-  };
-
   if (loading) {
     return (
       <div className="card">
@@ -447,14 +435,9 @@ export const LiveGame: React.FC<LiveGameProps> = ({
           </span>
         </div>
 
-        <div className="row">
-          <button className="btn" onClick={rotateBoard} title="Rotate board 90°">
-            ↻ Rotate ({COLOR_NAMES[orientation]})
-          </button>
-          <button className="btn" onClick={handleCopyShareLink}>
-            {copiedLink ? 'Link Copied!' : 'Share Spectate Link'}
-          </button>
-        </div>
+        <button className="btn" onClick={rotateBoard} title="Rotate board 90°">
+          ↻ Rotate ({COLOR_NAMES[orientation]})
+        </button>
       </div>
 
       {error && (
