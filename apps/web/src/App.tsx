@@ -870,9 +870,7 @@ export const App: React.FC = () => {
                     <table className="table">
                       <thead>
                         <tr>
-                          <th>Status</th>
                           <th>Players &amp; Scores</th>
-                          <th>Plies</th>
                           <th>Time</th>
                           <th />
                         </tr>
@@ -895,13 +893,6 @@ export const App: React.FC = () => {
                           return (
                             <tr key={g.id}>
                               <td>
-                                <span className={`live-pill ${g.status === 'active' ? 'live' : ''}`}>
-                                  {g.status === 'active'
-                                    ? '● LIVE'
-                                    : (g.termination ?? 'Finished').replace(/_/g, ' ')}
-                                </span>
-                              </td>
-                              <td>
                                 <div className="seat-chips">
                                   {seats.map((s) => {
                                     const p = gameProfiles[s.id];
@@ -915,7 +906,6 @@ export const App: React.FC = () => {
                                   })}
                                 </div>
                               </td>
-                              <td>{g.ply}</td>
                               <td>
                                 {Math.round(g.initial_time_ms / 60000)}+
                                 {Math.round(g.increment_ms / 1000)}
