@@ -561,8 +561,7 @@ export const App: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="card">
-                      <h3>Moves ({sandboxLog.length} plies)</h3>
+                    <div className="card" style={{ padding: '0.65rem' }}>
                       <MoveList
                         moves={sandboxLog}
                         emptyMessage="Drag or click any piece of the active player to move."

@@ -443,8 +443,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
             </div>
           </div>
 
-          <div className="card">
-            <h3>Live Moves ({moves.length} plies)</h3>
+          <div className="card" style={{ padding: '0.65rem' }}>
             <MoveList
               moves={moves.map((m) => ({
                 ply: m.ply,

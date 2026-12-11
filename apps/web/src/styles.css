@@ -369,11 +369,30 @@ a {
 }
 
 .move-table-wrap {
-  max-height: 360px;
+  max-height: 380px;
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: #0d1117;
+  scrollbar-width: thin;
+  scrollbar-color: #222936 #0d1117;
+}
+
+.move-table-wrap::-webkit-scrollbar {
+  width: 8px;
+}
+
+.move-table-wrap::-webkit-scrollbar-track {
+  background: #0d1117;
+}
+
+.move-table-wrap::-webkit-scrollbar-thumb {
+  background: #222936;
+  border-radius: 4px;
+}
+
+.move-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: #303a4b;
 }
 
 .move-table {
