@@ -448,7 +448,7 @@ export const App: React.FC = () => {
       <header className="topbar">
         <div className="brand">
           <img
-            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            src={`${import.meta.env.BASE_URL}logo.png`}
             alt=""
             width={42}
             height={42}
