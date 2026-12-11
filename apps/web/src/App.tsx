@@ -323,12 +323,13 @@ export const App: React.FC = () => {
     <>
       <header className="topbar">
         <div className="brand">
-          <div className="brand-dots" aria-hidden="true">
-            <span style={{ background: 'var(--red)' }} />
-            <span style={{ background: 'var(--blue)' }} />
-            <span style={{ background: 'var(--yellow)' }} />
-            <span style={{ background: 'var(--green)' }} />
-          </div>
+          <img
+            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            alt=""
+            width={30}
+            height={30}
+            style={{ display: 'block' }}
+          />
           <span>chaturaji.net</span>
         </div>
 
