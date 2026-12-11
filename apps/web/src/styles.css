@@ -144,8 +144,8 @@ a {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  height: calc(100vh - 102px);
-  min-height: 540px;
+  height: calc(100vh - 116px);
+  min-height: 480px;
 }
 
 .sandbox-sidebar > .card {
