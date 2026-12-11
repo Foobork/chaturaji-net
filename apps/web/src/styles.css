@@ -498,6 +498,33 @@ a {
   margin-left: 0.35rem;
 }
 
+.seat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.seat-chip {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+}
+
+.seat-chip.r { border-left-color: var(--red); }
+.seat-chip.b { border-left-color: var(--blue); }
+.seat-chip.y { border-left-color: var(--yellow); }
+.seat-chip.g { border-left-color: var(--green); }
+
+.seat-chip.open {
+  color: var(--muted);
+  font-weight: 400;
+  opacity: 0.65;
+}
+
 .row {
   display: flex;
   gap: 0.6rem;

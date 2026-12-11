@@ -21,6 +21,18 @@ import { useFlutterajiWasm } from './lib/useFlutterajiWasm';
 
 type Tab = 'sandbox' | 'lobby' | 'leaderboard' | 'bots';
 
+interface RoomSeatProfile {
+  username: string;
+  is_bot: boolean;
+  rating: number;
+}
+
+interface RoomSeatRow {
+  seat: Color;
+  player_id: string;
+  profiles?: RoomSeatProfile | RoomSeatProfile[] | null;
+}
+
 interface RoomRow {
   id: string;
   name: string;
@@ -30,7 +42,7 @@ interface RoomRow {
   increment_ms: number;
   rated: boolean;
   game_id: string | null;
-  room_seats?: Array<{ seat: Color; player_id: string }>;
+  room_seats?: RoomSeatRow[];
 }
 
 interface LeaderboardRow {
@@ -222,7 +234,9 @@ export const App: React.FC = () => {
       const [{ data: roomData }, { data: gameData }] = await Promise.all([
         client
           .from('rooms')
-          .select('id, name, pool, status, initial_time_ms, increment_ms, rated, game_id, room_seats(seat, player_id)')
+          .select(
+            'id, name, pool, status, initial_time_ms, increment_ms, rated, game_id, room_seats(seat, player_id, profiles(username, is_bot, rating))'
+          )
           .in('status', ['open', 'in_game'])
           .order('created_at', { ascending: false })
           .limit(20),
@@ -235,7 +249,7 @@ export const App: React.FC = () => {
       ]);
 
       if (roomData) {
-        const list = roomData as RoomRow[];
+        const list = roomData as unknown as RoomRow[];
         setRooms(list);
         // If user is seated in a room that just started, auto-open the game
         if (userId) {
@@ -685,7 +699,7 @@ export const App: React.FC = () => {
                         <tr>
                           <th>Table</th>
                           <th>Pool</th>
-                          <th>Seats</th>
+                          <th>Players</th>
                           <th>Time</th>
                           <th />
                         </tr>
@@ -697,11 +711,35 @@ export const App: React.FC = () => {
                             const alreadyIn = Boolean(
                               userId && r.room_seats?.some((s) => s.player_id === userId)
                             );
+                            const seatMap = new Map<Color, RoomSeatRow>();
+                            for (const s of r.room_seats ?? []) seatMap.set(s.seat, s);
                             return (
                               <tr key={r.id}>
                                 <td>{r.name}</td>
                                 <td>{r.pool}</td>
-                                <td>{r.room_seats?.length ?? 0} / 4</td>
+                                <td>
+                                  <div className="seat-chips">
+                                    {COLORS.map((c) => {
+                                      const s = seatMap.get(c);
+                                      if (!s) {
+                                        return (
+                                          <span key={c} className={`seat-chip ${c} open`}>
+                                            {COLOR_NAMES[c]}: Open
+                                          </span>
+                                        );
+                                      }
+                                      const prof = Array.isArray(s.profiles)
+                                        ? s.profiles[0]
+                                        : s.profiles;
+                                      return (
+                                        <span key={c} className={`seat-chip ${c}`}>
+                                          {prof?.username ?? COLOR_NAMES[c]}
+                                          {prof?.is_bot ? ' 🤖' : ''}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </td>
                                 <td>
                                   {Math.round(r.initial_time_ms / 60000)}+
                                   {Math.round(r.increment_ms / 1000)}
