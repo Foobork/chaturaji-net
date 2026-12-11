@@ -891,6 +891,7 @@ export const App: React.FC = () => {
                             { color: 'y', id: g.yellow_id, pts: g.points_y },
                             { color: 'g', id: g.green_id, pts: g.points_g },
                           ];
+                          seats.sort((a, b) => b.pts - a.pts);
                           return (
                             <tr key={g.id}>
                               <td>
