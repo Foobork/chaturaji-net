@@ -356,6 +356,7 @@ export const App: React.FC = () => {
   };
 
   const resetSandbox = () => {
+    setSeatControl({ r: 'human', b: 'human', y: 'human', g: 'human' });
     setSandboxBoard(new ChaturajiBoard(STARTING_FEN));
     setSandboxLog([]);
     setSandboxLastMove(null);
