@@ -128,7 +128,23 @@ export const LiveGame: React.FC<LiveGameProps> = ({
   const botTriggeredPlyRef = useRef<number>(-1);
   const timeoutClaimedPlyRef = useRef<number>(-1);
 
-  // Load initial game, moves, and player profiles + subscribe to Realtime updates
+  const applyGameUpdate = (next: GameRow) => {
+    setGame((prev) => {
+      if (prev && (next.ply < prev.ply || (next.ply === prev.ply && prev.status === next.status))) {
+        return prev;
+      }
+      return next;
+    });
+    setNowMs(Date.now());
+  };
+
+  const appendMoveUpdate = (incoming: GameMoveRow) => {
+    setMoves((prev) =>
+      prev.some((m) => m.ply === incoming.ply)
+        ? prev
+        : [...prev, incoming].sort((a, b) => a.ply - b.ply)
+    );
+  };
   useEffect(() => {
     const client = supabase;
     if (!client) return;
@@ -193,26 +209,14 @@ export const LiveGame: React.FC<LiveGameProps> = ({
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
         (payload) => {
-          const next = payload.new as GameRow;
-          setGame((prev) => {
-            if (prev && prev.ply === next.ply && prev.status === next.status) {
-              return prev;
-            }
-            return next;
-          });
-          setNowMs(Date.now());
+          applyGameUpdate(payload.new as GameRow);
         }
       )
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'game_moves', filter: `game_id=eq.${gameId}` },
         (payload) => {
-          const nextMove = payload.new as GameMoveRow;
-          setMoves((prev) =>
-            prev.some((m) => m.ply === nextMove.ply)
-              ? prev
-              : [...prev, nextMove].sort((a, b) => a.ply - b.ply)
-          );
+          appendMoveUpdate(payload.new as GameMoveRow);
         }
       )
       .subscribe();
@@ -288,13 +292,35 @@ export const LiveGame: React.FC<LiveGameProps> = ({
       try {
         const res = await wasmEngine.search(gameFen, 1000);
         if (cancelled) return;
-        const moveRes = await callEdgeFunction<{ game: GameRow }>('move', {
+        const moveRes = await callEdgeFunction<{
+          game: GameRow;
+          move?: {
+            uci: string;
+            mover: Color;
+            capturePoints: number;
+            checkBonus: number;
+            fenAfter: string;
+          };
+        }>('move', {
           game_id: gameRowId,
           uci: res.uci,
         });
         if (!cancelled && moveRes.game) {
-          setGame(moveRes.game);
-          setNowMs(Date.now());
+          if (moveRes.move) {
+            appendMoveUpdate({
+              id: -moveRes.game.ply,
+              game_id: moveRes.game.id,
+              ply: moveRes.game.ply,
+              seat: moveRes.move.mover,
+              uci: moveRes.move.uci,
+              fen_after: moveRes.move.fenAfter,
+              capture_points: moveRes.move.capturePoints,
+              check_bonus: moveRes.move.checkBonus,
+              clock_after_ms: seatClockMs(moveRes.game, moveRes.move.mover),
+              created_at: moveRes.game.last_move_at,
+            });
+          }
+          applyGameUpdate(moveRes.game);
         }
       } catch (err) {
         if (!cancelled) {
@@ -466,14 +492,36 @@ export const LiveGame: React.FC<LiveGameProps> = ({
     }
 
     try {
-      const res = await callEdgeFunction<{ game: GameRow }>('move', {
+      const res = await callEdgeFunction<{
+        game: GameRow;
+        move?: {
+          uci: string;
+          mover: Color;
+          capturePoints: number;
+          checkBonus: number;
+          fenAfter: string;
+        };
+      }>('move', {
         game_id: game.id,
         uci,
       });
       setOptimistic(null);
       if (res.game) {
-        setGame(res.game);
-        setNowMs(Date.now());
+        if (res.move) {
+          appendMoveUpdate({
+            id: -res.game.ply,
+            game_id: res.game.id,
+            ply: res.game.ply,
+            seat: res.move.mover,
+            uci: res.move.uci,
+            fen_after: res.move.fenAfter,
+            capture_points: res.move.capturePoints,
+            check_bonus: res.move.checkBonus,
+            clock_after_ms: seatClockMs(res.game, res.move.mover),
+            created_at: res.game.last_move_at,
+          });
+        }
+        applyGameUpdate(res.game);
       }
     } catch (err) {
       setOptimistic(null);
