@@ -20,8 +20,21 @@ function clockColumn(seat: Color): string {
   }
 }
 
+const CANONICAL_HOUSE_BOT_ID = '00000000-0000-4000-8000-000000000001';
+const HOUSE_BOT_IDS = [
+  '00000000-0000-4000-8000-000000000001',
+  '00000000-0000-4000-8000-000000000002',
+  '00000000-0000-4000-8000-000000000003',
+] as const;
+const HOUSE_BOT_SET = new Set<string>(HOUSE_BOT_IDS);
+
+function canonicalProfileId(id: string): string {
+  return HOUSE_BOT_SET.has(id) ? CANONICAL_HOUSE_BOT_ID : id;
+}
+
 /**
  * 4-player pairwise Elo update based on final Chaturaji scores.
+ * All house WASM bot seats share one canonical rating and skip self-vs-self pairs.
  */
 async function updateRatingsForGame(
   admin: ReturnType<typeof createServiceClient>,
@@ -30,49 +43,85 @@ async function updateRatingsForGame(
   winners: Color[],
   rated: boolean
 ) {
-  const uniqueIds = Array.from(new Set(Object.values(playerIds)));
+  const canonicalIds: Record<Color, string> = {
+    r: canonicalProfileId(playerIds.r),
+    b: canonicalProfileId(playerIds.b),
+    y: canonicalProfileId(playerIds.y),
+    g: canonicalProfileId(playerIds.g),
+  };
+
+  const uniqueCanonical = Array.from(new Set(Object.values(canonicalIds)));
   const { data: profiles } = await admin
     .from('profiles')
     .select('id, rating, games_played, wins')
-    .in('id', uniqueIds);
+    .in('id', uniqueCanonical);
 
   if (!profiles || profiles.length === 0) return;
 
   const byId = new Map(profiles.map((p) => [p.id as string, p]));
-  const deltas: Record<Color, number> = { r: 0, b: 0, y: 0, g: 0 };
+  const deltaById = new Map<string, number>();
+  const wonById = new Map<string, boolean>();
+  for (const id of uniqueCanonical) {
+    deltaById.set(id, 0);
+    wonById.set(id, false);
+  }
+
+  for (const c of winners) {
+    wonById.set(canonicalIds[c], true);
+  }
 
   if (rated) {
-    const K = 16; // Per-opponent K (3 opponents -> effective K=48 max swing)
+    const K = 16;
     for (const a of COLORS) {
-      const pA = byId.get(playerIds[a]);
+      const idA = canonicalIds[a];
+      const pA = byId.get(idA);
       if (!pA) continue;
       let delta = 0;
       for (const b of COLORS) {
         if (a === b) continue;
-        const pB = byId.get(playerIds[b]);
+        const idB = canonicalIds[b];
+        if (idA === idB) continue; // Skip house-bot vs self-clone pairs
+        const pB = byId.get(idB);
         if (!pB) continue;
         const expected = 1 / (1 + Math.pow(10, (pB.rating - pA.rating) / 400));
         const actual = points[a] > points[b] ? 1 : points[a] === points[b] ? 0.5 : 0;
         delta += K * (actual - expected);
       }
-      deltas[a] = Math.round(delta);
+      deltaById.set(idA, (deltaById.get(idA) ?? 0) + delta);
     }
   }
 
-  for (const c of COLORS) {
-    const id = playerIds[c];
+  let newHouseBotRating: number | null = null;
+  for (const id of uniqueCanonical) {
     const p = byId.get(id);
     if (!p) continue;
-    const nextRating = rated ? Math.max(100, (p.rating as number) + deltas[c]) : p.rating;
-    const won = winners.includes(c) ? 1 : 0;
+    const rawDelta = deltaById.get(id) ?? 0;
+    const seatCount = COLORS.filter((c) => canonicalIds[c] === id).length;
+    const normalizedDelta = seatCount > 1 ? rawDelta / seatCount : rawDelta;
+    const nextRating = rated
+      ? Math.max(100, (p.rating as number) + Math.round(normalizedDelta))
+      : (p.rating as number);
+
+    if (id === CANONICAL_HOUSE_BOT_ID) {
+      newHouseBotRating = nextRating;
+    }
+
     await admin
       .from('profiles')
       .update({
         rating: nextRating,
         games_played: (p.games_played as number) + 1,
-        wins: (p.wins as number) + won,
+        wins: (p.wins as number) + (wonById.get(id) ? 1 : 0),
       })
       .eq('id', id);
+  }
+
+  // Mirror unified rating onto secondary house bot seat profiles
+  if (newHouseBotRating !== null) {
+    await admin
+      .from('profiles')
+      .update({ rating: newHouseBotRating })
+      .in('id', [HOUSE_BOT_IDS[1], HOUSE_BOT_IDS[2]]);
   }
 }
 
