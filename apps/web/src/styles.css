@@ -97,6 +97,22 @@ a {
   cursor: not-allowed;
 }
 
+.icon-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--muted);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.icon-link:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
 .container {
   max-width: 1320px;
   margin: 0 auto;
