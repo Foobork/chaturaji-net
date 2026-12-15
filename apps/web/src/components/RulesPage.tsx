@@ -127,8 +127,8 @@ export const RulesPage: React.FC = () => {
             check bonus.
           </li>
           <li>
-            <strong>50-Move Rule:</strong> <code>50 × active players</code> plies (200 with 4 players,
-            150 with 3, 100 with 2) without a capture, pawn move, or resignation.
+            <strong>50-Move Rule:</strong> 50 moves per active player without a capture, pawn move,
+            or resignation.
           </li>
           <li>
             <strong>Draw Scoring:</strong> Every active survivor receives <strong>+2 points</strong>,
