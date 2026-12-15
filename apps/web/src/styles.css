@@ -149,6 +149,10 @@ a {
   align-items: start;
 }
 
+.arena-grid.live-arena {
+  grid-template-columns: min(640px, calc(100vh - 280px)) minmax(300px, 1fr);
+}
+
 .arena-grid > * {
   min-width: 0;
 }
@@ -204,7 +208,8 @@ a {
 }
 
 @media (max-width: 1020px) {
-  .arena-grid {
+  .arena-grid,
+  .arena-grid.live-arena {
     grid-template-columns: 1fr;
   }
 }

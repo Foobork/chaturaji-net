@@ -571,7 +571,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
         </div>
       )}
 
-      <div className="arena-grid">
+      <div className="arena-grid live-arena">
         {(() => {
           const oIdx = COLORS.indexOf(orientation);
           const topColors: Color[] = [COLORS[(oIdx + 1) % 4], COLORS[(oIdx + 2) % 4]];
@@ -600,7 +600,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
               >
                 <div style={{ minWidth: 0 }}>
                   <div className="row" style={{ gap: '0.3rem' }}>
-                    <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {prof?.username ?? COLOR_NAMES[c]}
                     </strong>
                     {prof?.is_bot && <span className="badge">BOT</span>}
@@ -642,7 +642,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
           );
         })()}
 
-        <div>
+        <div className="sandbox-sidebar">
           <div className="card">
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.65rem' }}>
               <div className="row" style={{ gap: '0.5rem' }}>
@@ -716,7 +716,7 @@ export const LiveGame: React.FC<LiveGameProps> = ({
             </div>
           </div>
 
-          <div className="card" style={{ padding: '0.65rem' }}>
+          <div className="card moves-card" style={{ padding: '0.65rem' }}>
             <MoveList
               moves={moves.map((m) => ({
                 ply: m.ply,
