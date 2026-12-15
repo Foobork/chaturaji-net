@@ -195,6 +195,19 @@ Deno.serve(async (req) => {
     await sweepStaleSeats(admin);
 
     if (action === 'create') {
+      const { count: openOwnedCount } = await admin
+        .from('rooms')
+        .select('id', { count: 'exact', head: true })
+        .eq('host_id', auth.userId)
+        .eq('status', 'open');
+
+      if ((openOwnedCount ?? 0) >= 1) {
+        return errorResponse(
+          'You already have an open table. Leave or fill it before creating another.',
+          429
+        );
+      }
+
       const name = String(body.name ?? `${auth.username}'s table`).trim().slice(0, 64);
       const pool = ['human', 'bot', 'mixed'].includes(body.pool) ? body.pool : 'mixed';
       const initialTimeMs = Math.max(10000, Math.min(3600000, Number(body.initial_time_ms ?? 180000)));
