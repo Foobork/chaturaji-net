@@ -66,6 +66,13 @@ interface UserProfile {
   rating: number;
 }
 
+interface OnlineUser {
+  id: string;
+  username: string;
+  is_bot: boolean;
+  rating: number;
+}
+
 function getInitialGameIdFromUrl(): string | null {
   const params = new URLSearchParams(window.location.search);
   return params.get('game');
@@ -130,6 +137,7 @@ export const App: React.FC = () => {
   const [liveGames, setLiveGames] = useState<GameRow[]>([]);
   const [gameProfiles, setGameProfiles] = useState<Record<string, { username: string; is_bot: boolean }>>({});
   const [leaders, setLeaders] = useState<LeaderboardRow[]>([]);
+  const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
   const [newRoomName, setNewRoomName] = useState('Open 4P Table');
   const [newRoomPool, setNewRoomPool] = useState<'mixed' | 'human' | 'bot'>('mixed');
   const [lobbyMsg, setLobbyMsg] = useState<string | null>(null);
@@ -318,6 +326,57 @@ export const App: React.FC = () => {
       client.removeChannel(channel);
     };
   }, [tab, activeGameId, userId]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+
+    const channel = client.channel('arena-presence', {
+      config: {
+        presence: {
+          key: profile?.id ?? `viewer-${Math.random().toString(36).slice(2, 10)}`,
+        },
+      },
+    });
+
+    const syncOnline = () => {
+      const state = channel.presenceState<OnlineUser>();
+      const seen = new Map<string, OnlineUser>();
+      for (const metas of Object.values(state)) {
+        for (const m of metas) {
+          if (m && m.id && m.username) {
+            seen.set(m.id, {
+              id: m.id,
+              username: m.username,
+              is_bot: Boolean(m.is_bot),
+              rating: Number(m.rating ?? 1500),
+            });
+          }
+        }
+      }
+      const list = Array.from(seen.values()).sort((a, b) =>
+        a.username.localeCompare(b.username)
+      );
+      setOnlineUsers(list);
+    };
+
+    channel
+      .on('presence', { event: 'sync' }, syncOnline)
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED' && profile) {
+          await channel.track({
+            id: profile.id,
+            username: profile.username,
+            is_bot: profile.is_bot,
+            rating: profile.rating,
+          });
+        }
+      });
+
+    return () => {
+      client.removeChannel(channel);
+    };
+  }, [profile]);
 
   useEffect(() => {
     if (!supabase || tab !== 'leaderboard') return;
@@ -942,10 +1001,34 @@ export const App: React.FC = () => {
                 </div>
                 </div>
 
-                <GlobalChat
-                  currentUserId={userId}
-                  onRequestSignIn={() => setAuthModalMode('signin')}
-                />
+                <div className="lobby-side">
+                  {isSupabaseConfigured && (
+                    <div className="card online-card">
+                      <div className="chat-header">
+                        Online ({onlineUsers.length})
+                      </div>
+                      {onlineUsers.length === 0 ? (
+                        <span className="muted">No signed-in players online.</span>
+                      ) : (
+                        <div className="online-list">
+                          {onlineUsers.map((u) => (
+                            <span key={u.id} className="online-pill">
+                              <span className="online-dot" aria-hidden="true" />
+                              <strong>{u.username}</strong>
+                              {u.is_bot ? ' 🤖' : ''}
+                              <span className="muted"> ({u.rating})</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <GlobalChat
+                    currentUserId={userId}
+                    onRequestSignIn={() => setAuthModalMode('signin')}
+                  />
+                </div>
               </div>
             )}
 
