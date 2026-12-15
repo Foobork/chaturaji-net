@@ -13,6 +13,7 @@ import { GlobalChat } from './components/GlobalChat';
 import { GameRow, LiveGame } from './components/LiveGame';
 import { MoveEntry, MoveList } from './components/MoveList';
 import { RulesPage } from './components/RulesPage';
+import { logSiteEvent, logVisitOnce } from './lib/analytics';
 import {
   callEdgeFunction,
   fireEdgeFunctionKeepalive,
@@ -137,6 +138,11 @@ export const App: React.FC = () => {
     () => COLORS.some((c) => seatControl[c] === 'bot'),
     [seatControl]
   );
+
+  // Log anonymous visit once per browser session
+  useEffect(() => {
+    logVisitOnce();
+  }, []);
   const wasmEngine = useFlutterajiWasm(anyBotSeat);
 
   // Supabase Lobby, Live Games & Leaderboard state
@@ -436,6 +442,7 @@ export const App: React.FC = () => {
   };
 
   const handleSandboxMove = (uci: string) => {
+    const isFirstMove = sandboxLog.length === 0;
     const next = sandboxBoard.clone();
     const res = next.makeUciMove(uci);
     const moveCoords = res.move.resign ? null : { from: res.move.from, to: res.move.to };
@@ -454,6 +461,18 @@ export const App: React.FC = () => {
         lastMove: moveCoords,
       },
     ]);
+    if (isFirstMove) {
+      const botCount = COLORS.filter((c) => seatControl[c] === 'bot').length;
+      const mode =
+        botCount === 0
+          ? '4humans'
+          : botCount === 4
+            ? '4bots'
+            : botCount === 3
+              ? 'vs_3bots'
+              : `custom_${botCount}bots`;
+      logSiteEvent('sandbox_game', mode);
+    }
   };
 
   const resetSandbox = () => {
