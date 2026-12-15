@@ -123,8 +123,7 @@ export const RulesPage: React.FC = () => {
           </li>
           <li>
             <strong>Threefold Repetition:</strong> Occurs if the exact same board position (pieces,
-            dead flags, and turn) repeats 3 times since the last capture, pawn move, resignation, or
-            check bonus.
+            points, and turn) repeats 3 times.
           </li>
           <li>
             <strong>50-Move Rule:</strong> 50 moves per active player without a capture, pawn move,
