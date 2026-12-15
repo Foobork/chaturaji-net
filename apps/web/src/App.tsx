@@ -137,7 +137,15 @@ export const App: React.FC = () => {
   const [liveGames, setLiveGames] = useState<GameRow[]>([]);
   const [gameProfiles, setGameProfiles] = useState<Record<string, { username: string; is_bot: boolean }>>({});
   const [leaders, setLeaders] = useState<LeaderboardRow[]>([]);
-  const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
+  const [presenceUsers, setPresenceUsers] = useState<OnlineUser[]>([]);
+  const [onlineBots, setOnlineBots] = useState<OnlineUser[]>([]);
+
+  const onlineUsers = useMemo(() => {
+    const map = new Map<string, OnlineUser>();
+    for (const u of presenceUsers) map.set(u.id, u);
+    for (const b of onlineBots) map.set(b.id, b);
+    return Array.from(map.values()).sort((a, b) => a.username.localeCompare(b.username));
+  }, [presenceUsers, onlineBots]);
   const [newRoomName, setNewRoomName] = useState('Open 4P Table');
   const [newRoomPool, setNewRoomPool] = useState<'mixed' | 'human' | 'bot'>('mixed');
   const [lobbyMsg, setLobbyMsg] = useState<string | null>(null);
@@ -357,7 +365,7 @@ export const App: React.FC = () => {
       const list = Array.from(seen.values()).sort((a, b) =>
         a.username.localeCompare(b.username)
       );
-      setOnlineUsers(list);
+      setPresenceUsers(list);
     };
 
     channel
@@ -377,6 +385,29 @@ export const App: React.FC = () => {
       client.removeChannel(channel);
     };
   }, [profile]);
+
+  // Poll active external HTTP bots (seen within the last 45s) while viewing the Lobby
+  useEffect(() => {
+    const client = supabase;
+    if (!client || tab !== 'lobby' || activeGameId) return;
+
+    const fetchActiveBots = async () => {
+      const cutoffIso = new Date(Date.now() - 45_000).toISOString();
+      const { data } = await client
+        .from('profiles')
+        .select('id, username, is_bot, rating')
+        .eq('is_bot', true)
+        .eq('is_house_bot', false)
+        .gte('last_seen_at', cutoffIso);
+      if (data) {
+        setOnlineBots(data as OnlineUser[]);
+      }
+    };
+
+    fetchActiveBots();
+    const timer = window.setInterval(fetchActiveBots, 12_000);
+    return () => window.clearInterval(timer);
+  }, [tab, activeGameId]);
 
   useEffect(() => {
     if (!supabase || tab !== 'leaderboard') return;

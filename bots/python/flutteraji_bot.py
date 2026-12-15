@@ -195,7 +195,14 @@ def run_single_match(
         print("[bot] Scanning for an open room...")
         game_id = None
         my_seat = ""
+        last_hb = 0.0
         while not game_id:
+            if time.monotonic() - last_hb >= 15.0:
+                try:
+                    client.heartbeat()
+                except RuntimeError:
+                    pass
+                last_hb = time.monotonic()
             rooms = client.list_open_rooms()
             eligible = [r for r in rooms if r.get("pool") in ("mixed", "bot")]
             if eligible:

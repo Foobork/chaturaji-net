@@ -63,11 +63,12 @@ export async function authenticateRequest(
 
     if (!profile) return null;
 
-    // Best-effort last_used_at update
-    await admin
-      .from('bot_tokens')
-      .update({ last_used_at: new Date().toISOString() })
-      .eq('id', tokenRow.id);
+    // Best-effort last_used_at & profile last_seen_at update for bot presence
+    const nowIso = new Date().toISOString();
+    await Promise.all([
+      admin.from('bot_tokens').update({ last_used_at: nowIso }).eq('id', tokenRow.id),
+      admin.from('profiles').update({ last_seen_at: nowIso }).eq('id', profile.id),
+    ]);
 
     return {
       userId: profile.id,
