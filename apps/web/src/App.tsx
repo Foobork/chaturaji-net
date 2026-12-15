@@ -569,6 +569,9 @@ export const App: React.FC = () => {
             style={{ display: 'block' }}
           />
           <span>chaturaji.net</span>
+          <span className="beta-badge" title="chaturaji.net is currently in beta">
+            BETA
+          </span>
         </div>
 
         <nav className="nav">
