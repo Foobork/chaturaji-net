@@ -77,7 +77,7 @@ export const App: React.FC = () => {
   const [activeGameId, setActiveGameId] = useState<string | null>(initialGameId);
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'signin' | 'register' | null>(null);
   const accessTokenRef = useRef<string | null>(null);
   const seatedOpenRoomIdsRef = useRef<string[]>([]);
   const [piecesFaceCenter, setPiecesFaceCenter] = useState<boolean>(() => {
@@ -521,9 +521,14 @@ export const App: React.FC = () => {
                 </button>
               </>
             ) : (
-              <button className="btn primary" onClick={() => setShowAuthModal(true)}>
-                Sign In / Register
-              </button>
+              <>
+                <button className="btn" onClick={() => setAuthModalMode('signin')}>
+                  Sign In
+                </button>
+                <button className="btn primary" onClick={() => setAuthModalMode('register')}>
+                  Register
+                </button>
+              </>
             )
           ) : (
             <span className="muted">Local Sandbox Mode</span>
@@ -543,9 +548,11 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {showAuthModal && (
+      {authModalMode && (
         <AuthModal
-          onClose={() => setShowAuthModal(false)}
+          mode={authModalMode}
+          onSwitchMode={setAuthModalMode}
+          onClose={() => setAuthModalMode(null)}
           onSuccess={() => loadProfile(userId)}
         />
       )}
@@ -733,7 +740,7 @@ export const App: React.FC = () => {
 
                     <GlobalChat
                       currentUserId={userId}
-                      onRequestSignIn={() => setShowAuthModal(true)}
+                      onRequestSignIn={() => setAuthModalMode('signin')}
                       compact
                     />
                   </div>
@@ -937,7 +944,7 @@ export const App: React.FC = () => {
 
                 <GlobalChat
                   currentUserId={userId}
-                  onRequestSignIn={() => setShowAuthModal(true)}
+                  onRequestSignIn={() => setAuthModalMode('signin')}
                 />
               </div>
             )}

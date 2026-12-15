@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { callEdgeFunction, supabase } from '../lib/supabase';
 
 interface AuthModalProps {
+  mode: 'signin' | 'register';
+  onSwitchMode: (mode: 'signin' | 'register') => void;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -10,8 +12,12 @@ function toInternalEmail(username: string): string {
   return `${username.trim().toLowerCase()}@users.chaturaji.local`;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
-  const [mode, setMode] = useState<'signin' | 'register'>('signin');
+export const AuthModal: React.FC<AuthModalProps> = ({
+  mode,
+  onSwitchMode,
+  onClose,
+  onSuccess,
+}) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -74,28 +80,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.9rem' }}>
-          <div className="nav">
-            <button
-              type="button"
-              className={mode === 'signin' ? 'active' : ''}
-              onClick={() => {
-                setMode('signin');
-                setError(null);
-              }}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              className={mode === 'register' ? 'active' : ''}
-              onClick={() => {
-                setMode('register');
-                setError(null);
-              }}
-            >
-              Create Account
-            </button>
-          </div>
+          <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
+            {mode === 'signin' ? 'Sign In' : 'Create Account'}
+          </h2>
           <button type="button" className="btn" onClick={onClose} aria-label="Close">
             ✕
           </button>
@@ -173,6 +160,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess }) => {
                 ? 'Sign In'
                 : 'Create Account'}
           </button>
+
+          <div className="muted" style={{ textAlign: 'center', marginTop: '0.2rem' }}>
+            {mode === 'signin' ? (
+              <>
+                Need an account?{' '}
+                <a
+                  href="#register"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setError(null);
+                    onSwitchMode('register');
+                  }}
+                >
+                  Register
+                </a>
+              </>
+            ) : (
+              <>
+                Already have an account?{' '}
+                <a
+                  href="#signin"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setError(null);
+                    onSwitchMode('signin');
+                  }}
+                >
+                  Sign In
+                </a>
+              </>
+            )}
+          </div>
         </form>
       </div>
     </div>
