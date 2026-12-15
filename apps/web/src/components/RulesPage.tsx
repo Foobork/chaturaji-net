@@ -6,7 +6,7 @@ export const RulesPage: React.FC = () => {
       <div className="card">
         <h2>Chaturaji Rules</h2>
         <p className="muted" style={{ margin: 0 }}>
-          chaturaji net uses the standard four-player <strong>Chaturaji</strong> ruleset on an
+          chaturaji.net uses the standard four-player <strong>Chaturaji</strong> ruleset on an
           8×8 board. Highest total score wins — even if your King was eliminated earlier.
         </p>
       </div>
