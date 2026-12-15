@@ -12,6 +12,7 @@ import { BotGuide } from './components/BotGuide';
 import { GlobalChat } from './components/GlobalChat';
 import { GameRow, LiveGame } from './components/LiveGame';
 import { MoveEntry, MoveList } from './components/MoveList';
+import { RulesPage } from './components/RulesPage';
 import {
   callEdgeFunction,
   fireEdgeFunctionKeepalive,
@@ -20,7 +21,7 @@ import {
 } from './lib/supabase';
 import { useFlutterajiWasm } from './lib/useFlutterajiWasm';
 
-type Tab = 'sandbox' | 'lobby' | 'leaderboard' | 'bots';
+type Tab = 'sandbox' | 'lobby' | 'leaderboard' | 'bots' | 'rules';
 
 interface RoomSeatProfile {
   username: string;
@@ -595,6 +596,12 @@ export const App: React.FC = () => {
           >
             Bot API
           </button>
+          <button
+            className={tab === 'rules' && !activeGameId ? 'active' : ''}
+            onClick={() => switchTab('rules')}
+          >
+            Rules
+          </button>
         </nav>
 
         <div className="row">
@@ -1104,6 +1111,8 @@ export const App: React.FC = () => {
             )}
 
             {tab === 'bots' && <BotGuide signedIn={Boolean(userId)} />}
+
+            {tab === 'rules' && <RulesPage />}
           </>
         )}
       </main>
