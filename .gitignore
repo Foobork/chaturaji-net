@@ -9,8 +9,8 @@ apps/web/dist/
 
 # Environment
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # Supabase local state
 supabase/.temp/

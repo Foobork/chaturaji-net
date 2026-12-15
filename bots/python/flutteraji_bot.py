@@ -45,17 +45,25 @@ def _default_nnue_path() -> Path:
     return sibling
 
 
-def _load_env_fallback() -> dict[str, str]:
-    """Reads apps/web/.env.local as a convenience fallback for API URL and publishable key."""
-    env_file = _repo_root() / "apps" / "web" / ".env.local"
+def _read_env_file(path: Path, values: dict[str, str]) -> None:
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        values[k.strip()] = v.strip().strip('"').strip("'")
+
+
+def _load_env_fallback(extra_env_file: Path | None = None) -> dict[str, str]:
+    """Reads apps/web/.env.local and .env.flutteraji_bot (plus optional --env-file)."""
+    root = _repo_root()
     values: dict[str, str] = {}
-    if env_file.is_file():
-        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            values[k.strip()] = v.strip().strip('"').strip("'")
+    _read_env_file(root / "apps" / "web" / ".env.local", values)
+    _read_env_file(root / ".env.flutteraji_bot", values)
+    if extra_env_file is not None:
+        _read_env_file(extra_env_file, values)
     return values
 
 
@@ -244,7 +252,8 @@ def main() -> int:
     parser.add_argument("--no-nnue", action="store_true", help="Use hand-crafted eval instead of NNUE")
     parser.add_argument("--iterations", type=int, default=1500, help="MCTS simulations per move")
     parser.add_argument("--poll", type=float, default=0.4, help="Polling interval in seconds")
-    parser.add_argument("--token", help="Bot API token (or set CHATURAJI_BOT_TOKEN)")
+    parser.add_argument("--token", help="Bot API token (or set CHATURAJI_BOT_TOKEN / BOT_TOKEN)")
+    parser.add_argument("--env-file", type=Path, help="Optional .env file to load (in addition to .env.flutteraji_bot)")
     parser.add_argument("--api-url", help="Supabase project URL (or CHATURAJI_API_URL)")
     parser.add_argument("--anon-key", help="Supabase publishable/anon key (or CHATURAJI_ANON_KEY)")
 
@@ -278,10 +287,26 @@ def main() -> int:
             )
             return 0
 
-        fallback = _load_env_fallback()
-        api_url = args.api_url or os.environ.get("CHATURAJI_API_URL") or fallback.get("VITE_SUPABASE_URL")
-        anon_key = args.anon_key or os.environ.get("CHATURAJI_ANON_KEY") or fallback.get("VITE_SUPABASE_ANON_KEY")
-        bot_token = args.token or os.environ.get("CHATURAJI_BOT_TOKEN")
+        fallback = _load_env_fallback(args.env_file)
+        api_url = (
+            args.api_url
+            or os.environ.get("CHATURAJI_API_URL")
+            or fallback.get("CHATURAJI_API_URL")
+            or fallback.get("VITE_SUPABASE_URL")
+        )
+        anon_key = (
+            args.anon_key
+            or os.environ.get("CHATURAJI_ANON_KEY")
+            or fallback.get("CHATURAJI_ANON_KEY")
+            or fallback.get("VITE_SUPABASE_ANON_KEY")
+        )
+        bot_token = (
+            args.token
+            or os.environ.get("CHATURAJI_BOT_TOKEN")
+            or os.environ.get("BOT_TOKEN")
+            or fallback.get("CHATURAJI_BOT_TOKEN")
+            or fallback.get("BOT_TOKEN")
+        )
 
         if not api_url or not anon_key or not bot_token:
             print(
