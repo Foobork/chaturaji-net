@@ -74,6 +74,11 @@ interface OnlineUser {
   rating: number;
 }
 
+interface SandboxMoveEntry extends MoveEntry {
+  fenAfter: string;
+  lastMove: { from: number; to: number } | null;
+}
+
 function getInitialGameIdFromUrl(): string | null {
   const params = new URLSearchParams(window.location.search);
   return params.get('game');
@@ -110,8 +115,9 @@ export const App: React.FC = () => {
 
   // Local Sandbox / Play vs WASM Bot board state
   const [sandboxBoard, setSandboxBoard] = useState<ChaturajiBoard>(() => new ChaturajiBoard(STARTING_FEN));
-  const [sandboxLog, setSandboxLog] = useState<MoveEntry[]>([]);
+  const [sandboxLog, setSandboxLog] = useState<SandboxMoveEntry[]>([]);
   const [sandboxLastMove, setSandboxLastMove] = useState<{ from: number; to: number } | null>(null);
+  const [sandboxViewPly, setSandboxViewPly] = useState<number | null>(null);
   const [seatControl, setSeatControl] = useState<Record<Color, 'human' | 'bot'>>({
     r: 'human',
     b: 'human',
@@ -432,8 +438,10 @@ export const App: React.FC = () => {
   const handleSandboxMove = (uci: string) => {
     const next = sandboxBoard.clone();
     const res = next.makeUciMove(uci);
+    const moveCoords = res.move.resign ? null : { from: res.move.from, to: res.move.to };
     setSandboxBoard(next);
-    setSandboxLastMove(res.move.resign ? null : { from: res.move.from, to: res.move.to });
+    setSandboxLastMove(moveCoords);
+    setSandboxViewPly(null);
     setSandboxLog((prev) => [
       ...prev,
       {
@@ -442,6 +450,8 @@ export const App: React.FC = () => {
         uci: res.uci,
         capturePoints: res.capturePoints,
         checkBonus: res.checkBonus,
+        fenAfter: next.toFen(),
+        lastMove: moveCoords,
       },
     ]);
   };
@@ -451,12 +461,74 @@ export const App: React.FC = () => {
     setSandboxBoard(new ChaturajiBoard(STARTING_FEN));
     setSandboxLog([]);
     setSandboxLastMove(null);
+    setSandboxViewPly(null);
     setLastBotInfo(null);
   };
+
+  const isViewingSandboxHistory =
+    sandboxViewPly !== null && sandboxViewPly < sandboxLog.length;
+  const effectiveSandboxPly =
+    sandboxViewPly === null
+      ? sandboxLog.length
+      : Math.min(sandboxViewPly, sandboxLog.length);
+
+  const sandboxDisplayBoard = useMemo(() => {
+    if (!isViewingSandboxHistory) return sandboxBoard;
+    if (effectiveSandboxPly === 0) return new ChaturajiBoard(STARTING_FEN);
+    const entry = sandboxLog[effectiveSandboxPly - 1];
+    return entry ? new ChaturajiBoard(entry.fenAfter) : sandboxBoard;
+  }, [isViewingSandboxHistory, effectiveSandboxPly, sandboxLog, sandboxBoard]);
+
+  const sandboxDisplayLastMove = useMemo(() => {
+    if (!isViewingSandboxHistory) return sandboxLastMove;
+    if (effectiveSandboxPly === 0) return null;
+    return sandboxLog[effectiveSandboxPly - 1]?.lastMove ?? null;
+  }, [isViewingSandboxHistory, effectiveSandboxPly, sandboxLog, sandboxLastMove]);
+
+  const handleSelectSandboxPly = useCallback(
+    (ply: number) => {
+      const clamped = Math.max(0, Math.min(ply, sandboxLog.length));
+      setSandboxViewPly(clamped >= sandboxLog.length ? null : clamped);
+    },
+    [sandboxLog.length]
+  );
+
+  // Keyboard scrubbing in Sandbox (Left / Right / Home / End)
+  useEffect(() => {
+    if (tab !== 'sandbox' || activeGameId || sandboxLog.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleSelectSandboxPly(effectiveSandboxPly - 1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleSelectSandboxPly(effectiveSandboxPly + 1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        handleSelectSandboxPly(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        handleSelectSandboxPly(sandboxLog.length);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, activeGameId, sandboxLog.length, effectiveSandboxPly, handleSelectSandboxPly]);
 
   // Trigger WASM Flutteraji bot whenever it is a bot seat's turn in Sandbox/Play
   useEffect(() => {
     if (tab !== 'sandbox' || activeGameId) return;
+    if (isViewingSandboxHistory) return;
     if (sandboxBoard.gameOver) return;
     if (seatControl[sandboxBoard.turn] !== 'bot') return;
     if (wasmEngine.status !== 'ready') return;
@@ -489,7 +561,16 @@ export const App: React.FC = () => {
       window.clearTimeout(timer);
       setBotThinking(false);
     };
-  }, [tab, activeGameId, sandboxBoard, seatControl, wasmEngine.status, wasmEngine.search, botSims]);
+  }, [
+    tab,
+    activeGameId,
+    isViewingSandboxHistory,
+    sandboxBoard,
+    seatControl,
+    wasmEngine.status,
+    wasmEngine.search,
+    botSims,
+  ]);
 
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -687,8 +768,10 @@ export const App: React.FC = () => {
                   className={[
                     'player-pill',
                     c,
-                    !sandboxBoard.gameOver && sandboxBoard.turn === c ? 'active-turn' : '',
-                    !sandboxBoard.live[c] ? 'eliminated' : '',
+                    !isViewingSandboxHistory && !sandboxBoard.gameOver && sandboxBoard.turn === c
+                      ? 'active-turn'
+                      : '',
+                    !sandboxDisplayBoard.live[c] ? 'eliminated' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
@@ -710,11 +793,13 @@ export const App: React.FC = () => {
                       </button>
                     </div>
                     <div className="muted">
-                      {sandboxBoard.live[c] ? 'Active' : 'Eliminated'}
-                      {sandboxBoard.gameOver && winners.includes(c) ? ' • Winner' : ''}
+                      {sandboxDisplayBoard.live[c] ? 'Active' : 'Eliminated'}
+                      {!isViewingSandboxHistory && sandboxBoard.gameOver && winners.includes(c)
+                        ? ' • Winner'
+                        : ''}
                     </div>
                   </div>
-                  <div className="score-big">{sandboxBoard.points[c]}</div>
+                  <div className="score-big">{sandboxDisplayBoard.points[c]}</div>
                 </div>
               );
 
@@ -723,11 +808,11 @@ export const App: React.FC = () => {
                   <div className="board-column">
                     <div className="player-bar">{topColors.map(renderSandboxCard)}</div>
                     <Board
-                      board={sandboxBoard}
-                      interactive={seatControl[sandboxBoard.turn] === 'human'}
+                      board={sandboxDisplayBoard}
+                      interactive={!isViewingSandboxHistory && seatControl[sandboxBoard.turn] === 'human'}
                       orientation={sandboxOrientation}
                       piecesFaceCenter={piecesFaceCenter}
-                      lastMove={sandboxLastMove}
+                      lastMove={sandboxDisplayLastMove}
                       onMove={handleSandboxMove}
                     />
                     <div className="player-bar">{bottomColors.map(renderSandboxCard)}</div>
@@ -753,7 +838,9 @@ export const App: React.FC = () => {
                           )}
                         </div>
                         <div className="row">
-                          {!sandboxBoard.gameOver && seatControl[sandboxBoard.turn] === 'human' && (
+                          {!isViewingSandboxHistory &&
+                            !sandboxBoard.gameOver &&
+                            seatControl[sandboxBoard.turn] === 'human' && (
                             <button
                               className="btn danger"
                               onClick={() => handleSandboxMove('resign')}
@@ -834,6 +921,8 @@ export const App: React.FC = () => {
                     <div className="card moves-card" style={{ padding: '0.65rem' }}>
                       <MoveList
                         moves={sandboxLog}
+                        selectedPly={effectiveSandboxPly}
+                        onSelectPly={handleSelectSandboxPly}
                         emptyMessage="Drag or click any piece of the active player to move."
                       />
                     </div>
