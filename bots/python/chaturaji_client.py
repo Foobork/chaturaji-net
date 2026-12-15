@@ -22,9 +22,12 @@ class ChaturajiBotClient:
         url = f"{self.api_url}{path}"
         headers = {
             "apikey": self.anon_key,
-            "Authorization": f"Bearer {self.bot_token}",
             "Content-Type": "application/json",
         }
+        # Only send the custom `chat_...` Bot API token to Edge Functions;
+        # PostgREST (/rest/v1/*) expects a 3-part JWT in Authorization and uses `apikey` for public reads.
+        if path.startswith("/functions/"):
+            headers["Authorization"] = f"Bearer {self.bot_token}"
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
