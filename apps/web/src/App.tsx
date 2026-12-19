@@ -6,6 +6,7 @@ import {
   Color,
   STARTING_FEN,
 } from '@chaturaji/rules';
+import { AnalyzeView } from './components/AnalyzeView';
 import { AuthModal } from './components/AuthModal';
 import { Board } from './components/Board';
 import { BotGuide } from './components/BotGuide';
@@ -22,7 +23,7 @@ import {
 } from './lib/supabase';
 import { useFlutterajiWasm } from './lib/useFlutterajiWasm';
 
-type Tab = 'sandbox' | 'lobby' | 'leaderboard' | 'bots' | 'rules';
+type Tab = 'sandbox' | 'lobby' | 'analyze' | 'leaderboard' | 'bots' | 'rules';
 
 interface RoomSeatProfile {
   username: string;
@@ -688,6 +689,12 @@ export const App: React.FC = () => {
             Lobby
           </button>
           <button
+            className={tab === 'analyze' && !activeGameId ? 'active' : ''}
+            onClick={() => switchTab('analyze')}
+          >
+            Analyze
+          </button>
+          <button
             className={tab === 'leaderboard' && !activeGameId ? 'active' : ''}
             onClick={() => switchTab('leaderboard')}
           >
@@ -1219,6 +1226,13 @@ export const App: React.FC = () => {
                   </table>
                 )}
               </div>
+            )}
+
+            {tab === 'analyze' && (
+              <AnalyzeView
+                piecesFaceCenter={piecesFaceCenter}
+                onTogglePiecesFaceCenter={togglePiecesFaceCenter}
+              />
             )}
 
             {tab === 'bots' && <BotGuide signedIn={Boolean(userId)} />}

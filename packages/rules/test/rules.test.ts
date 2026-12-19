@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ChaturajiBoard, STARTING_FEN, perft } from '../src';
+import { ChaturajiBoard, STARTING_FEN, parseVpgn, perft } from '../src';
 
 describe('ChaturajiBoard — FEN & Perft (Flutteraji parity)', () => {
   it('round-trips the starting FEN', () => {
@@ -150,5 +150,42 @@ describe('ChaturajiBoard — Draw Rules', () => {
 
     expect(board.points.r).toBe(3);
     expect(board.points.b).toBe(3);
+  });
+});
+
+describe('parseVpgn — Chess.com Chaturaji VPGN', () => {
+  it('parses headers, SAN moves, clocks, disambiguation, and resign', () => {
+    const sample = `[Site "https://www.chess.com/variants/game/115325555"]
+[Date "2026.12.13"]
+[Result "3-2-1-0"]
+[Red "Articpolarbear"]
+[RedElo "2858"]
+[Blue "IHaveTheSauce"]
+[BlueElo "2914"]
+[Yellow "jahimess"]
+[YellowElo "2399"]
+[Green "zisal2029"]
+[GreenElo "2363"]
+[TimeControl "6+6"]
+[Variant "Chaturaji"]
+
+1. b3 {[%clk 0:00:10.524] [%ts 1476]}
+1. c5 {[%clk 0:00:10.246] [%ts 3230]}
+1. f6 {[%clk 0:00:09.517] [%ts 5713]}
+1. f2 {[%clk 0:00:11.078] [%ts 6635]}
+2. Bb2 {[%clk 0:00:15.442] [%ts 7767]}
+2. R {[%clk 0:00:15.08] [%ts 8983]} 3-2-1-0`;
+
+    const game = parseVpgn(sample);
+    expect(game.players.r).toEqual({ name: 'Articpolarbear', elo: 2858 });
+    expect(game.players.b).toEqual({ name: 'IHaveTheSauce', elo: 2914 });
+    expect(game.timeControl).toBe('6+6');
+    expect(game.moves.length).toBe(6);
+    expect(game.moves[0].uci).toBe('b2b3');
+    expect(game.moves[0].clockMs).toBe(10524);
+    expect(game.moves[1].uci).toBe('b5c5');
+    expect(game.moves[4].uci).toBe('c1b2');
+    expect(game.moves[5].resign).toBe(true);
+    expect(game.moves[5].seat).toBe('b');
   });
 });

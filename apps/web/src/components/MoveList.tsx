@@ -5,8 +5,12 @@ export interface MoveEntry {
   ply: number;
   seat: Color;
   uci: string;
+  label?: string;
   capturePoints?: number;
   checkBonus?: number;
+  annotation?: string;
+  annotationClass?: 'best' | 'inaccuracy' | 'mistake' | 'blunder';
+  tooltip?: string;
 }
 
 interface MoveListProps {
@@ -151,14 +155,20 @@ export const MoveList: React.FC<MoveListProps> = ({
                         .join(' ')}
                       onClick={onSelectPly ? () => onSelectPly(entry.ply) : undefined}
                       title={
-                        entry.checkBonus
+                        entry.tooltip ??
+                        (entry.checkBonus
                           ? `Capture +${entry.capturePoints ?? 0}, Check bonus +${entry.checkBonus}`
                           : entry.capturePoints
                             ? `Capture +${entry.capturePoints}`
-                            : undefined
+                            : undefined)
                       }
                     >
-                      <span>{entry.uci}</span>
+                      <span>{entry.label ?? entry.uci}</span>
+                      {entry.annotation && (
+                        <span className={`move-annot ${entry.annotationClass ?? ''}`}>
+                          {entry.annotation}
+                        </span>
+                      )}
                       {pts > 0 && <span className="move-pts">+{pts}</span>}
                     </td>
                   );

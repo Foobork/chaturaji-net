@@ -19,6 +19,7 @@ interface BoardProps {
   orientation?: Color;
   piecesFaceCenter?: boolean;
   lastMove?: { from: number; to: number } | null;
+  bestMove?: { from: number; to: number } | null;
   onMove?: (uci: string) => void;
 }
 
@@ -32,6 +33,17 @@ function visToSq(visRow: number, visCol: number, orientation: Color): number {
     case 'b': return makeSq(7 - visRow, 7 - visCol);
     case 'y': return makeSq(7 - visCol, visRow);
     case 'g': return makeSq(visRow, visCol);
+  }
+}
+
+function sqToVis(sq: number, orientation: Color): { row: number; col: number } {
+  const file = sq & 7;
+  const rank = sq >> 3;
+  switch (orientation) {
+    case 'r': return { row: 7 - rank, col: file };
+    case 'b': return { row: 7 - file, col: 7 - rank };
+    case 'y': return { row: rank, col: 7 - file };
+    case 'g': return { row: file, col: rank };
   }
 }
 
@@ -55,6 +67,7 @@ export const Board: React.FC<BoardProps> = ({
   orientation = 'r',
   piecesFaceCenter = false,
   lastMove = null,
+  bestMove = null,
   onMove,
 }) => {
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -257,6 +270,47 @@ export const Board: React.FC<BoardProps> = ({
         className={`board-wrap ${drag?.moved ? 'is-dragging' : ''}`}
       >
         {cells}
+        {bestMove && bestMove.from >= 0 && bestMove.to >= 0 && (() => {
+          const fromVis = sqToVis(bestMove.from, orientation);
+          const toVis = sqToVis(bestMove.to, orientation);
+          const x1 = fromVis.col + 0.5;
+          const y1 = fromVis.row + 0.5;
+          const x2 = toVis.col + 0.5;
+          const y2 = toVis.row + 0.5;
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const len = Math.hypot(dx, dy) || 1;
+          const ux = dx / len;
+          const uy = dy / len;
+          const tipX = x2 - ux * 0.12;
+          const tipY = y2 - uy * 0.12;
+          const shaftEndX = x2 - ux * 0.34;
+          const shaftEndY = y2 - uy * 0.34;
+          const headSize = 0.28;
+          const px = -uy;
+          const py = ux;
+          const p1x = shaftEndX + px * headSize;
+          const p1y = shaftEndY + py * headSize;
+          const p2x = shaftEndX - px * headSize;
+          const p2y = shaftEndY - py * headSize;
+          return (
+            <svg className="board-arrows" viewBox="0 0 8 8" aria-hidden="true">
+              <line
+                x1={x1}
+                y1={y1}
+                x2={shaftEndX}
+                y2={shaftEndY}
+                stroke="rgba(34, 197, 94, 0.82)"
+                strokeWidth="0.18"
+                strokeLinecap="round"
+              />
+              <polygon
+                points={`${tipX},${tipY} ${p1x},${p1y} ${p2x},${p2y}`}
+                fill="rgba(34, 197, 94, 0.9)"
+              />
+            </svg>
+          );
+        })()}
       </div>
 
       {drag?.moved && (
